@@ -157,7 +157,7 @@ function showBoard(response: BoardResponse) {
   });
   root.querySelector<HTMLButtonElement>('#lock-board')!.addEventListener('click', async e => {
     // Locking is the one action that deliberately discards unsent drafts, so say so first.
-    if (hasDraftsFor(response.board.id) && !window.confirm('This board has text or a drawing you have not posted. Locking discards it on this browser. Lock anyway?')) return;
+    if (hasDraftsFor(response.board.id) && !window.confirm('This board has text, a drawing, or a photo you have not posted. Locking discards it on this browser. Lock anyway?')) return;
     const myGeneration = generation;
     const button = e.currentTarget as HTMLButtonElement; button.disabled = true;
     session.discardDeferred();
@@ -177,10 +177,10 @@ function showBoard(response: BoardResponse) {
 }
 // Dispose first: the feed saves its reading position when it goes away, and Lock must clear that too.
 function wipe(boardId: string) { disposeBoard?.(); disposeBoard = undefined; clearDraft(boardId); }
-// /b/{id}/new?mode=write|draw opens that mode; plain /new keeps the mode last used. Anything else is ignored.
-function composeMode(): 'write' | 'draw' | undefined {
+// /b/{id}/new?mode=write|draw|photo opens that mode; plain /new keeps the mode last used. Anything else is ignored.
+function composeMode(): 'write' | 'draw' | 'photo' | undefined {
   const mode = new URLSearchParams(location.search).get('mode');
-  return mode === 'write' || mode === 'draw' ? mode : undefined;
+  return mode === 'write' || mode === 'draw' || mode === 'photo' ? mode : undefined;
 }
 function scheduleExpiry(boardId: string, expiresAt: string) {
   clearTimeout(expiryTimer);

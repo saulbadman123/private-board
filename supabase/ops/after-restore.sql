@@ -7,6 +7,7 @@ delete from public.rate_limit_buckets;
 -- Sanity checks (read-only). Compare with the pre-incident counts you recorded.
 select (count(*) filter (where kind = 'note'))::int as notes,
        (count(*) filter (where kind = 'drawing'))::int as drawings,
+       (count(*) filter (where kind = 'photo'))::int as photos,
        min(created_at) as oldest, max(created_at) as newest
 from public.entries;
 

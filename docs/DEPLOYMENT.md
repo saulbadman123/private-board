@@ -14,6 +14,8 @@ Before you start, read `RUNBOOK.md` (backups, restore, capacity). A launch is no
    4. `supabase/migrations/202610160004_search_filters.sql`
    5. `supabase/migrations/202610160005_board_directory.sql`
    6. `supabase/migrations/202610220001_large_drawings.sql` (widens the drawing size checks to 1600 × 1200 for Large paper; apply it **before** deploying this version)
+   7. `supabase/migrations/202612220001_operator_removal.sql` (lets the project owner delete entries and boards; see `RUNBOOK.md` section 5)
+   8. `supabase/migrations/202612230001_photos.sql` (adds photo posts; apply it **before** deploying a build that offers them)
 
    If a file fails, stop and read the error. Do not delete security statements to make it pass.
 3. **Storage:** confirm a bucket named `drawings` exists and is **Private** (migration 1 creates it). Do not add any storage policies.

@@ -1,5 +1,5 @@
 export type FeedSort = 'newest' | 'oldest' | 'relevance';
-export type FeedQuery = { q:string; kind:'all'|'note'|'drawing'; tags:string[]; from:string|null; to:string|null; sort:FeedSort };
+export type FeedQuery = { q:string; kind:'all'|'note'|'drawing'|'photo'; tags:string[]; from:string|null; to:string|null; sort:FeedSort };
 export type BrowseState = { q:string; kind:FeedQuery['kind']; tags:string; from:string; to:string; sort:FeedSort };
 export function emptyBrowse():BrowseState { return {q:'',kind:'all',tags:'',from:'',to:'',sort:'newest'}; }
 export function localBoundary(value:string,nextDay=false):string|null {

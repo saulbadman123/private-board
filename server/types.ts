@@ -23,7 +23,9 @@ export interface Store {
   submission(boardId:string,requestId:string):Promise<{entry:Entry;hash:string}|null>;
   putDrawing(objectKey:string,bytes:Uint8Array,mime:string):Promise<void>;
   postDrawing(input:DrawingInsert):Promise<PostResponse>;
-  drawingImage(boardId:string,entryId:string):Promise<{bytes:Uint8Array;mime:string}|null>;
+  postPhoto(input:DrawingInsert):Promise<PostResponse>;
+  // Serves drawings and photos.
+  drawingImage(boardId:string,entryId:string):Promise<{bytes:Uint8Array;mime:string;kind:'drawing'|'photo'}|null>;
 }
 export type DrawingInsert={boardId:string;tokenHash:string;requestId:string;hash:string;title:string|null;caption:string|null;tags:string[];objectKey:string;width:number;height:number;mime:'image/png'|'image/webp';bytes:number;sha256:string};
 

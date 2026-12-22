@@ -7,14 +7,14 @@ Targets, not guarantees: at most 24 hours of data exposure between independent b
 - Separate Supabase projects for development/preview and production. Preview deployments never receive production values.
 - Set `APP_ORIGIN` per environment to the exact origin. Never widen it to make previews work.
 - Keep `SUPABASE_SECRET_KEY` and `RATE_LIMIT_SECRET` in Vercel server-side variables or a secret manager, never in the repository. Migration credentials stay off Vercel.
-- Apply migrations in filename order and only additively. Content cleanup stays disabled; no TTLs or lifecycle rules on the database or the `drawings` bucket.
+- Apply migrations in filename order and only additively. Automatic content cleanup stays disabled (manual removal: section 5); no TTLs or lifecycle rules on the database or the `drawings` bucket.
 
 ## 2. Backups (database and Storage are separate)
 
 Supabase database backups do not contain Storage object bytes.
 
 1. **Database:** keep the provider's scheduled backups on, plus an independent export at least daily (schema, constraints, grants, functions, triggers, data), kept in a different account/location.
-2. **Drawings:** copy new objects from the private `drawings` bucket to a separate, encrypted location with separately controlled credentials. Never mirror deletions into the copy; keep historical checkpoints so an accidental privileged delete does not reach every backup.
+2. **Drawings and photos:** copy new objects from the private `drawings` bucket to a separate, encrypted location with separately controlled credentials. Never mirror deletions into the copy; keep historical checkpoints so an accidental privileged delete does not reach every backup.
 3. **Manifest:** after each copy, create a checksum manifest and verify it:
 
    ```bash
@@ -22,14 +22,14 @@ Supabase database backups do not contain Storage object bytes.
    ```
 
    It is read-only, prints counts and any `PROBLEM` lines, exits non-zero on a missing object or size/checksum mismatch, and never prints note text. The manifest lists board IDs and object paths; protect it like the backup itself. Compare the copied files against its `sha256` values.
-4. Record the entry counts (notes/drawings) with each backup so a restore can be compared.
+4. Record the entry counts (notes/drawings/photos) with each backup so a restore can be compared.
 
 ## 3. Restore procedure
 
 1. Restore into a new project first when possible; do not overwrite evidence.
-2. Restore the database, then the drawing objects at their original paths.
+2. Restore the database, then the drawing and photo objects at their original paths.
 3. Run `supabase/ops/after-restore.sql` in the SQL Editor. It ends every browser session (everyone must unlock again), clears limiter buckets, and shows entry counts plus the immutability triggers and grants for review.
-4. Run `npm run ops:integrity`. Counts must match the recorded numbers and every drawing must verify.
+4. Run `npm run ops:integrity`. Counts must match the recorded numbers and every image must verify.
 5. Check direct denial with `npm run test:database` and confirm the bucket is still private.
 6. Keep `WRITES_DISABLED=1` until all of the above pass, then set it to `0` and redeploy.
 
@@ -61,6 +61,21 @@ update public.boards set listed = false where id = '<board uuid>';
 
 The board, its password and its content are unchanged and it still opens from its link. A database trigger allows only this one change (true to false); relisting, renaming and deleting are rejected.
 
+### Removing an entry or a board (operator only, permanent)
+
+The application cannot edit or delete anything. As the project owner, after applying `202612220001_operator_removal.sql`, you can delete rows in Table Editor or SQL Editor. There is no undo, and a `delete` without the right `where` removes everything it matches.
+
+An entry's ID is the last part of its link (`/b/<board uuid>/e/<entry uuid>`).
+
+```sql
+delete from public.entries where id = '<entry uuid>' returning object_key;
+delete from public.boards where id = '<board uuid>';  -- also deletes its entries and sessions
+```
+
+Then delete the image files in Dashboard -> Storage -> `drawings`: the returned `object_key` for an entry, or the folder named after the board UUID. Deleting rows does not delete files.
+
+Independent backups still hold removed content. Keep a private list of removed IDs, and run the removals again after any restore. Delete the backup copies too if the content must not be retained.
+
 ## 6. Monitoring (never record note text, cookies, or passwords)
 
 - Rate of 5xx and `UNAVAILABLE` responses; failed posts; `READ_ONLY` responses.
@@ -77,7 +92,7 @@ The board, its password and its content are unchanged and it still opens from it
 
 ## 8. Pre-launch checklist
 
-- [ ] Production Supabase project and private `drawings` bucket created; all six migrations applied in order.
+- [ ] Production Supabase project and private `drawings` bucket created; all eight migrations applied in order.
 - [ ] Vercel secrets set for production only; `APP_ORIGIN` is the exact HTTPS origin.
 - [ ] Preview deployment tested against the development project (see `SETUP.md` smoke test).
 - [ ] `npm run test:database` passes against the target project.

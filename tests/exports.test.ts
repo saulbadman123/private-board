@@ -104,3 +104,19 @@ test('Download PNG saves the current drawing, or exactly the bytes of an unconfi
     assert.equal(env.blobs[1].size,3);assert.equal(posts,0);
   }finally{dispose();clearDraft(id);env.restore();}
 });
+
+test('the photo reader offers Fit and 100%, a labelled viewer, and a download named as a photo',async()=>{
+  const env=environment(),id=randomUUID(),entryId=randomUUID();let dispose=()=>{};
+  try{
+    globalThis.fetch=async url=>String(url).endsWith('/image')?new Response(new Blob([new Uint8Array([1,2,3])],{type:'image/webp'})):Response.json({entry:{id:entryId,board_id:id,kind:'photo',title:null,drawing_caption:'Over the sea',tags:[],created_at:new Date().toISOString(),width:1200,height:1600,image_mime:'image/webp',image_bytes:3}});
+    const ctx=reader(env,id,entryId);dispose=mountBoard(ctx.options);
+    await until(()=>!!env.root.querySelector('#download-drawing'));
+    assert.match(env.$('.entry-meta').textContent!,/^PHOTO · /);assert.equal(env.root.querySelector('#copy-markdown'),null);
+    assert.equal(env.$('.view-modes').getAttribute('aria-label'),'Photo view');assert.equal(env.$('.drawing-caption').textContent,'Over the sea');
+    env.$<HTMLButtonElement>('#view-actual').click();assert(env.$('.drawing-frame').classList.contains('is-actual'));
+    env.$<HTMLButtonElement>('#view-expand').click();assert.equal(env.$('.viewer').getAttribute('aria-label'),'Photo viewer');
+    env.$<HTMLButtonElement>('.viewer-close').click();
+    env.$<HTMLButtonElement>('#download-drawing').click();await until(()=>ctx.toasts.includes('Photo downloaded.'));
+    assert.equal(env.downloads[0].name,`photo-${entryId.slice(0,8)}.webp`);
+  }finally{dispose();env.restore();}
+});

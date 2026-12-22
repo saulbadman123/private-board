@@ -22,7 +22,7 @@ Application tables have RLS and no browser role grants/policies. RPC execution i
 
 The server secret uses a role that bypasses RLS. The API—not RLS—checks our opaque board-session cookie. Future note/drawing routes must reuse the same board-authorization boundary and scope every lookup by board ID as well as entry ID. Never expose a generic server-side query proxy.
 
-Runtime entries permissions are SELECT and INSERT only. UPDATE/DELETE/TRUNCATE are denied, with triggers providing an additional guard against accidental privileged mutations. Session and limiter records are intentionally mutable and expirable. Administrators can disable protections; this is application-level permanence, not immutable hardware storage.
+Runtime entries permissions are SELECT and INSERT only. UPDATE/DELETE/TRUNCATE are denied, with triggers providing an additional guard against accidental privileged mutations. The database owner can delete rows directly (`RUNBOOK.md` section 5); edits and TRUNCATE are still rejected by triggers. Session and limiter records are intentionally mutable and expirable. Administrators can disable protections; this is application-level permanence, not immutable hardware storage.
 
 ## Privacy and operational limits
 
@@ -57,6 +57,10 @@ The drawing RPC rechecks and share-locks the board grant, requires a matching pr
 Entry/feed responses exclude Storage keys and internal digests. The image endpoint verifies board access, queries a drawing scoped to that board, downloads the stored object, checks its size/checksum, and serves image bytes with private/no-store and nosniff headers. It never redirects to a signed or public URL. The Supabase server credential remains privileged, so administrative access is outside the application-level immutability guarantee.
 
 The browser freezes an attempted bitmap and metadata on uncertain outcomes, preserving the original Blob and request ID. Pen input is stopped before encoding, cancellation releases pointer capture, and Clear only affects an editable unsaved draft. Each draft's canvas has fixed bitmap dimensions (Standard or Large, chosen per new drawing; changing paper with ink on it asks first and starts a blank drawing). Zoom, Fit, Pan, and the expanded workspace only change how the bitmap is shown, and pointer positions are clamped to the paper. Undo/Redo keeps strokes as points in tab memory (bounded: older steps are painted into a baseline so artwork is never lost), is cleared on Lock and after a post, and is disabled while a post is unconfirmed. If the encoded PNG exceeds 3 MiB the browser says so and nothing is degraded or sent. There is no high-DPI multiplier or third-party drawing framework.
+
+## Photo posts
+
+Photos use the same session, origin, posting-rate, private-bucket and authorized-image checks as drawings. The browser redraws the chosen picture (longest side 1600 pixels, over white) and sends JPEG, but the server does not rely on that: it accepts only JPEG, PNG or WebP byte signatures, one frame, within 1600 × 1600 pixels and 3 MiB, decodes strictly, applies the EXIF orientation, and re-encodes to WebP at quality 80 without EXIF, GPS, XMP or ICC data. The original file is never stored. There is no in-app moderation; removal is described in `RUNBOOK.md` section 5.
 
 ## Stage 4 search and pagination
 

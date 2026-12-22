@@ -3,7 +3,7 @@ import { NoteStoreError } from './notes.ts';
 import type { Entry, PostResponse } from '../shared/contracts.ts';
 import type {SearchRow} from './search.ts';
 import {checksum} from './images.ts';
-import type { AppConfig, Board, BoardCredential, BoardSummary, LimitResult, SessionGrant, Store } from './types.ts';
+import type { AppConfig, Board, BoardCredential, BoardSummary, DrawingInsert, LimitResult, SessionGrant, Store } from './types.ts';
 
 export function createStore(config: AppConfig): Store {
   const db = createClient(config.supabaseUrl, config.secretKey, {
@@ -16,6 +16,16 @@ export function createStore(config: AppConfig): Store {
     return (row.kind==='note'?{...base,markdown:row.markdown}:{...base,drawing_caption:row.drawing_caption,width:row.width,height:row.height,image_mime:row.image_mime,image_bytes:row.image_bytes}) as Entry;
   }
   const entryColumns='id,board_id,kind,title,markdown,tags,created_at,drawing_caption,width,height,image_mime,image_bytes';
+  async function postImage(rpc:'post_drawing'|'post_photo',input:DrawingInsert):Promise<PostResponse>{
+    const {data,error}=await db.rpc(rpc,{
+      p_board_id:input.boardId,p_token_hash:input.tokenHash,p_request_id:input.requestId,p_request_hash:input.hash,
+      p_title:input.title,p_caption:input.caption,p_tags:input.tags,p_object_key:input.objectKey,
+      p_width:input.width,p_height:input.height,p_mime:input.mime,p_bytes:input.bytes,p_sha256:input.sha256
+    });
+    if(error?.code==='42501')throw new NoteStoreError('LOCKED');
+    if(error?.code==='P0001')throw new NoteStoreError('CONFLICT');
+    check(error);if(!data?.[0])throw new Error('Missing image result');return data[0] as PostResponse;
+  }
   return {
     async createBoard(input) {
       const { data, error } = await db.rpc('create_board_with_session', {
@@ -88,24 +98,16 @@ export function createStore(config: AppConfig): Store {
         if(existing.error||!existing.data||checksum(new Uint8Array(await existing.data.arrayBuffer()))!==checksum(bytes))throw new Error('Drawing storage failed');
       }
     },
-    async postDrawing(input){
-      const {data,error}=await db.rpc('post_drawing',{
-        p_board_id:input.boardId,p_token_hash:input.tokenHash,p_request_id:input.requestId,p_request_hash:input.hash,
-        p_title:input.title,p_caption:input.caption,p_tags:input.tags,p_object_key:input.objectKey,
-        p_width:input.width,p_height:input.height,p_mime:input.mime,p_bytes:input.bytes,p_sha256:input.sha256
-      });
-      if(error?.code==='42501')throw new NoteStoreError('LOCKED');
-      if(error?.code==='P0001')throw new NoteStoreError('CONFLICT');
-      check(error);if(!data?.[0])throw new Error('Missing drawing result');return data[0] as PostResponse;
-    },
+    postDrawing:input=>postImage('post_drawing',input),
+    postPhoto:input=>postImage('post_photo',input),
     async drawingImage(boardId,entryId){
-      const {data,error}=await db.from('entries').select('object_key,image_mime,image_bytes,image_sha256').eq('board_id',boardId).eq('id',entryId).eq('kind','drawing').maybeSingle();
+      const {data,error}=await db.from('entries').select('kind,object_key,image_mime,image_bytes,image_sha256').eq('board_id',boardId).eq('id',entryId).in('kind',['drawing','photo']).maybeSingle();
       check(error);if(!data)return null;
       const image=await db.storage.from('drawings').download(data.object_key);
       check(image.error);if(!image.data)throw new Error('Missing drawing');
       const bytes=new Uint8Array(await image.data.arrayBuffer());
       if(bytes.length!==data.image_bytes||checksum(bytes)!==data.image_sha256)throw new Error('Drawing integrity check failed');
-      return {bytes,mime:data.image_mime};
+      return {bytes,mime:data.image_mime,kind:data.kind};
     },
     async consumeLimit(key, limit, seconds) {
       const { data, error } = await db.rpc('consume_rate_limit', { p_key: key, p_limit: limit, p_window_seconds: seconds });

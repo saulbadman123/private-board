@@ -5,7 +5,7 @@ import {DrawingHistory} from './drawing-history.ts';
 import {parseTagField} from '../shared/note-limits.ts';
 
 export class NoteDraft {
-  mode:'write'|'draw'='write';
+  mode:'write'|'draw'|'photo'='write';
   title=''; markdown=''; tags='';
   attempt: NotePayload | null=null;
   pending=false;
@@ -72,9 +72,23 @@ export class DrawingDraft{
     const ctx=this.canvas?.getContext('2d');if(this.canvas&&ctx){ctx.fillStyle='#ffffff';ctx.fillRect(0,0,this.canvas.width,this.canvas.height);}
   }
 }
+// `blob` is the shrunk JPEG waiting to be posted. Like a drawing, it stays in this tab only.
+export class PhotoDraft{
+  blob:Blob|null=null;title='';caption='';tags='';
+  pending=false;error='';attempt:DrawingAttempt|null=null;
+  hasContent(){return !!(this.blob||this.title.trim()||this.caption.trim()||this.tags.trim()||this.attempt);}
+  begin(blob:Blob):DrawingAttempt{
+    this.attempt??={requestId:crypto.randomUUID(),title:this.title.trim()||null,caption:this.caption.trim(),tags:this.tags.split(',').map(t=>t.trim()).filter(Boolean),blob};
+    return {...this.attempt,tags:[...this.attempt.tags]};
+  }
+  failed(message:string,definitive=false){this.pending=false;this.error=message;if(definitive)this.attempt=null;}
+  saved(){this.blob=null;this.title='';this.caption='';this.tags='';this.pending=false;this.error='';this.attempt=null;}
+}
+const photoDrafts=new Map<string,PhotoDraft>();
+export function photoDraftFor(boardId:string){let draft=photoDrafts.get(boardId);if(!draft){draft=new PhotoDraft();photoDrafts.set(boardId,draft);}return draft;}
 const drawingDrafts=new Map<string,DrawingDraft>();
 export function drawingDraftFor(boardId:string){let draft=drawingDrafts.get(boardId);if(!draft){draft=new DrawingDraft();drawingDrafts.set(boardId,draft);}return draft;}
 export function draftFor(boardId: string): NoteDraft { let d=drafts.get(boardId);if (!d) {d=new NoteDraft();drafts.set(boardId,d);} return d; }
-export function clearDraft(boardId: string) { drafts.delete(boardId);drawingDrafts.delete(boardId);clearBrowse(boardId);clearFeed(boardId); }
-export function hasDraftsFor(boardId: string): boolean { return !!(drafts.get(boardId)?.hasContent()||drawingDrafts.get(boardId)?.hasContent()); }
-export function hasDrafts(): boolean { return [...drafts.values(),...drawingDrafts.values()].some(d=>d.hasContent()); }
+export function clearDraft(boardId: string) { drafts.delete(boardId);drawingDrafts.delete(boardId);photoDrafts.delete(boardId);clearBrowse(boardId);clearFeed(boardId); }
+export function hasDraftsFor(boardId: string): boolean { return !!(drafts.get(boardId)?.hasContent()||drawingDrafts.get(boardId)?.hasContent()||photoDrafts.get(boardId)?.hasContent()); }
+export function hasDrafts(): boolean { return [...drafts.values(),...drawingDrafts.values(),...photoDrafts.values()].some(d=>d.hasContent()); }

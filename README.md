@@ -1,6 +1,6 @@
 # Private Board — Stage 8 / v0.6.0
 
-A small, mobile-first private Markdown and drawing board. Built with Vite, TypeScript, a Vercel Node.js API, and Supabase. No accounts and no browser-side database credentials. Start with `START-HERE.md` if you are upgrading an existing installation.
+A small, mobile-first private Markdown, drawing and photo board. Built with Vite, TypeScript, a Vercel Node.js API, and Supabase. No accounts and no browser-side database credentials. Start with `START-HERE.md` if you are upgrading an existing installation.
 
 ## What works in this release
 
@@ -22,7 +22,8 @@ A small, mobile-first private Markdown and drawing board. Built with Vite, TypeS
 - Publish permanent drawings alongside notes, with optional titles, descriptions, and tags.
 - Draw in a wide workspace with Fit, 100%, zoom and Pan, an in-page Expand mode, Undo/Redo/Clear, and Standard (1024 × 768) or Large (1600 × 1200) paper. Posted drawings open in a viewer with Fit, 100%, and Expand.
 - Optimize drawings losslessly and store them in private Supabase Storage.
-- Serve drawing bytes only through a board-authorized API route, with no public or signed URLs.
+- Post photos with optional titles, descriptions and tags. The browser shrinks them to 1600 pixels; the server stores WebP without EXIF or location data.
+- Serve drawing and photo bytes only through a board-authorized API route, with no public or signed URLs.
 - Search note bodies, titles, drawing descriptions, and tags using existing PostgreSQL full-text indexes.
 - Combine content-type, inclusive local-date, and exact tag filters, with one clear/reset action.
 - Sort newest-first, oldest-first, or by search relevance with stable, filter-bound cursors.
@@ -31,7 +32,7 @@ A small, mobile-first private Markdown and drawing board. Built with Vite, TypeS
 
 A note over 20,000 characters (counted as Unicode characters, so an emoji is one) is never cut off: the editor shows how far over it is, disables Post, and offers **Review split**. The split suggests a paragraph break near the limit (never inside a code block, table, or link when another cut exists, and never inside a character), keeps the rest as one "remaining text" in this tab, and posts nothing until you choose to continue with it. Entries can be copied as Markdown and drawings downloaded.
 
-Notes and drawings cannot be edited or deleted after posting. Search matches all complete words, case-insensitively, using PostgreSQL's language-neutral `simple` configuration. It is not fuzzy search, substring matching, or drawing OCR. Tags match exactly (lowercase); selecting multiple tags requires all of them. Drafts and browsing preferences stay only in the current tab's memory. Reloading or closing the tab loses them; explicitly locking clears both drafts and browsing preferences. Only the theme preference uses localStorage.
+Notes, drawings and photos cannot be edited or deleted in the app. The database owner can remove them (see `docs/RUNBOOK.md`). Search matches all complete words, case-insensitively, using PostgreSQL's language-neutral `simple` configuration. It is not fuzzy search, substring matching, or drawing OCR. Tags match exactly (lowercase); selecting multiple tags requires all of them. Drafts and browsing preferences stay only in the current tab's memory. Reloading or closing the tab loses them; explicitly locking clears both drafts and browsing preferences. Only the theme preference uses localStorage.
 
 ## Start locally
 
@@ -41,7 +42,7 @@ Install Node.js 24 LTS. Extract the archive, then open a terminal inside this fo
 npm ci
 ```
 
-Create a dedicated **development** Supabase project. In SQL Editor, run all six files in `supabase/migrations/` in filename order: foundation, Markdown notes, drawings, search/filters, board directory, then large drawings. **If v0.5.0 is already installed, run only `202610220001_large_drawings.sql`; if v0.4.0, run the fifth and sixth.** If upgrading from Stage 2, run migrations three and four. Do not rerun already-applied migrations on an existing installation. Alternatively, use the Supabase CLI migration workflow described in `docs/SETUP.md`.
+Create a dedicated **development** Supabase project. In SQL Editor, run all eight files in `supabase/migrations/` in filename order: foundation, Markdown notes, drawings, search/filters, board directory, large drawings, operator removal, then photos. **On an existing installation, run only the files you have not applied yet, in filename order, before deploying this version.** Photo posts need `202612230001_photos.sql`; without it, posting a photo fails. Do not rerun already-applied migrations. Alternatively, use the Supabase CLI migration workflow described in `docs/SETUP.md`.
 
 Copy `.env.example` to `.env.local` (on Windows, `copy .env.example .env.local`; on macOS/Linux, `cp .env.example .env.local`). Fill in your development project URL and server secret key. Generate the independent rate-limit secret with:
 

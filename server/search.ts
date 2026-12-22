@@ -14,7 +14,7 @@ export function parseFeedQuery(params:URLSearchParams):FeedQuery {
   const q=(params.get('q')??'').trim();
   const kind=params.get('kind')??'all',sort=params.get('sort')??'newest';
   const tags=[...new Set(params.getAll('tag').map(t=>t.trim().toLowerCase()))].sort();
-  if([...q].length>200||/[\u0000-\u001f\u007f]/.test(q)||!['all','note','drawing'].includes(kind)||!['newest','oldest','relevance'].includes(sort)||(!q&&sort==='relevance'))throw invalid();
+  if([...q].length>200||/[\u0000-\u001f\u007f]/.test(q)||!['all','note','drawing','photo'].includes(kind)||!['newest','oldest','relevance'].includes(sort)||(!q&&sort==='relevance'))throw invalid();
   if(tags.some(t=>!t||[...t].length>24||/[\u0000-\u001f\u007f]/.test(t)))throw invalid();
   const from=params.get('from'),to=params.get('to');
   for(const value of [from,to])if(value!==null&&(!timestamp(value)||new Date(value).toISOString()!==value))throw invalid();

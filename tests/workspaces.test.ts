@@ -12,7 +12,7 @@ async function until(condition:()=>boolean){for(let i=0;i<100;i++){if(condition(
 test('New post opens two real links, labels drafts, and closes on Escape, outside press, hiding, and navigation',()=>{
   const dom=new JSDOM('<!doctype html><div id="box"></div>',{url:'https://board.example'});
   const doc=dom.window.document,box=doc.querySelector<HTMLElement>('#box')!;
-  const paths:string[]=[];let drafts={writing:false,drawing:false};
+  const paths:string[]=[];let drafts={writing:false,drawing:false,photo:false};
   const dispose=mountComposeMenu({container:box,boardId:ID,navigate:path=>{paths.push(path);},drafts:()=>drafts});
   const toggle=box.querySelector<HTMLButtonElement>('#compose-toggle')!,menu=box.querySelector<HTMLElement>('#compose-menu')!;
   const write=box.querySelector<HTMLAnchorElement>('#go-write')!,draw=box.querySelector<HTMLAnchorElement>('#go-draw')!;
@@ -25,7 +25,7 @@ test('New post opens two real links, labels drafts, and closes on Escape, outsid
   assert.equal(write.textContent,'Write a note');assert.equal(draw.textContent,'Draw');
   assert(box.classList.contains('with-compose'));assert(doc.body.classList.contains('has-compose'));
 
-  drafts={writing:true,drawing:true};toggle.click();
+  drafts={writing:true,drawing:true,photo:false};toggle.click();
   assert(!menu.hidden);assert.equal(toggle.getAttribute('aria-expanded'),'true');assert(doc.body.classList.contains('compose-open'));
   assert.equal(write.textContent,'Continue note');assert.equal(draw.textContent,'Continue drawing');
 

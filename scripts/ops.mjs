@@ -34,7 +34,8 @@ async function integrity() {
     entries.push(...data);
     if (data.length < 500) break;
   }
-  const drawings = entries.filter(entry => entry.kind === 'drawing');
+  // Drawings and photos both keep a file in the bucket.
+  const drawings = entries.filter(entry => entry.kind !== 'note');
   const problems = [];
   const manifest = [];
   let next = 0;
@@ -52,8 +53,9 @@ async function integrity() {
   }
   await Promise.all(Array.from({ length: 4 }, worker));
   manifest.sort((a, b) => a.object_key.localeCompare(b.object_key));
-  console.log(`Entries: ${entries.length} (${entries.length - drawings.length} notes, ${drawings.length} drawings)`);
-  console.log(`Drawings verified: ${manifest.length - problems.filter(p => p.problem !== 'object missing or unreadable').length}/${drawings.length}`);
+  const photos = drawings.filter(entry => entry.kind === 'photo').length;
+  console.log(`Entries: ${entries.length} (${entries.length - drawings.length} notes, ${drawings.length - photos} drawings, ${photos} photos)`);
+  console.log(`Images verified: ${manifest.length - problems.filter(p => p.problem !== 'object missing or unreadable').length}/${drawings.length}`);
   for (const problem of problems) console.log(`PROBLEM ${problem.id}: ${problem.problem}`);
   if (out) {
     // The manifest lists board IDs and object paths. Store it with the same care as a backup.

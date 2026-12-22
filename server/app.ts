@@ -4,7 +4,8 @@ import type { AppConfig, Store } from './types.ts';
 import { prepareNote, NoteInputError, NoteStoreError } from './notes.ts';
 import {parseFeedQuery,decodeSearchCursor,encodeSearchCursor} from './search.ts';
 import {HttpError} from './errors.ts';
-import {postDrawing} from './drawings.ts';
+import {multipart,postDrawing} from './drawings.ts';
+import {postPhoto} from './photos.ts';
 import {parseDirectoryQuery} from './directory.ts';
 
 const WEEK = 7 * 24 * 60 * 60;
@@ -163,7 +164,8 @@ export function createApp(store: Store, config: AppConfig, clock: () => number =
         await limit('post-board',boardId!,100,60);
         await limit('post-global','deployment',1000,60);
         if(/^multipart\/form-data(?:\s*;|$)/i.test(request.headers.get('content-type')??'')){
-          const result=await postDrawing(request,store,boardId!,digestToken(token));
+          const data=await multipart(request);
+          const result=await (data.get('kind')==='photo'?postPhoto:postDrawing)(data,store,boardId!,digestToken(token));
           return json(result,result.replayed?200:201);
         }
         const note=prepareNote(await body(request,128*1024));
@@ -182,8 +184,8 @@ export function createApp(store: Store, config: AppConfig, clock: () => number =
       if (entriesMatch?.[2]) {
         if(entriesMatch[3]){
           const image=await store.drawingImage(boardId!,entriesMatch[2].toLowerCase());
-          if(!image)throw new HttpError(404,'NOT_FOUND','This drawing is unavailable.');
-          return new Response(image.bytes as BodyInit,{headers:{...SECURITY,'Content-Type':image.mime,'Content-Length':String(image.bytes.byteLength),'Content-Disposition':`inline; filename="drawing.${image.mime==='image/webp'?'webp':'png'}"`}});
+          if(!image)throw new HttpError(404,'NOT_FOUND','This image is unavailable.');
+          return new Response(image.bytes as BodyInit,{headers:{...SECURITY,'Content-Type':image.mime,'Content-Length':String(image.bytes.byteLength),'Content-Disposition':`inline; filename="${image.kind}.${image.mime==='image/webp'?'webp':'png'}"`}});
         }
         const entry=await store.entry(boardId!,entriesMatch[2].toLowerCase());
         if (!entry) throw new HttpError(404,'NOT_FOUND','This entry is unavailable.');

@@ -1,5 +1,9 @@
 # Private Board v0.6.0 — Start here
 
+## Upgrading an existing board (photo posts)
+
+In the Supabase SQL Editor, run every file in `supabase/migrations/` that you have not applied yet, in filename order, **then** deploy the new source. From v0.6.0 these are `202612220001_operator_removal.sql` (lets you delete rows yourself; see `docs/RUNBOOK.md` section 5) and `202612230001_photos.sql`. Until the photos migration is applied, posting a photo fails. The sections below describe earlier upgrades.
+
 ## Upgrading from v0.5.0 (drawing room)
 
 Run **only** `supabase/migrations/202610220001_large_drawings.sql` in the Supabase SQL Editor, then deploy the new source. The migration widens two size checks and touches no published entry. Deploy the migration first: until it is applied, posting a Large-paper drawing fails. Standard-paper drawings work either way.
@@ -18,7 +22,7 @@ For Vercel, apply the new migration, update the source, and redeploy the complet
 
 ## Starting from scratch or an older stage?
 
-Follow `README.md`. A fresh database needs all six migrations in filename order. A Stage 1 database needs migrations two, three, and four. A Stage 2 database needs migrations three and four. Never rerun migrations already applied successfully.
+Follow `README.md`. A fresh database needs all eight migrations in filename order. A Stage 1 database needs migrations two, three, and four. A Stage 2 database needs migrations three and four. Never rerun migrations already applied successfully.
 
 Use Node.js 24 LTS, create `.env.local` from `.env.example`, and run `npm ci` then `npm run dev`. Open the Vite address, not the source `index.html` by double-clicking it.
 

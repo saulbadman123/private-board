@@ -116,3 +116,26 @@ test('cards drop the repeated permanence label, link drawing thumbnails, and lab
     assert(env.root.querySelector('.browse-bar #filter-kind'));assert.equal(env.root.querySelector('#feed-filters #filter-kind'),null);
   }finally{dispose();clearDraft(id);env.restore();}
 });
+
+test('photo cards are labelled, show the picture and description, and the type filter offers photos',async()=>{
+  const env=environment(),id=randomUUID();let dispose=()=>{};
+  try{
+    const base={board_id:id,tags:[] as string[],created_at:new Date().toISOString(),kind:'photo',width:1200,height:1600,title:null};
+    const entries=[{...base,id:randomUUID(),excerpt:'Over the sea',drawing_caption:'Over the sea'},{...base,id:randomUUID(),excerpt:'',drawing_caption:null}];
+    globalThis.fetch=async()=>Response.json({entries,pageCursor:null,nextCursor:null});
+    dispose=mountBoard({container:env.root,response:{board:{id,title:'Test',created_at:new Date().toISOString()},expiresAt:new Date(Date.now()+60000).toISOString()},signal:new AbortController().signal,navigate:()=>{},expired:()=>{},toast:()=>{}});
+    await until(()=>env.root.querySelectorAll('.note-card').length===2);
+    const cards=[...env.root.querySelectorAll<HTMLElement>('.note-card')];
+    assert.match(cards[0].querySelector('.entry-meta')!.textContent!,/^PHOTO · /);
+    assert.equal(cards[0].querySelector('h2')!.textContent,'Untitled photo: Over the sea');
+    assert.equal(cards[1].querySelector('h2')!.textContent,'Untitled photo');
+    const images=cards.map(card=>card.querySelector('img')!);
+    assert.deepEqual(images.map(image=>image.alt),['Over the sea','Photo']);
+    assert.deepEqual([images[0].getAttribute('width'),images[0].getAttribute('height'),images[0].getAttribute('loading')],['1200','1600','lazy']);
+    assert.equal(images[0].getAttribute('src'),`/api/boards/${id}/entries/${entries[0].id}/image`);
+    // The stylesheet caps a photo at its own width, so a small one is not stretched and blurred.
+    assert.equal(images[0].style.getPropertyValue('--natural'),'1200px');
+    assert(cards[0].querySelector('.drawing-frame.is-photo'));assert.match(cards[0].querySelector('.image-error')!.textContent!,/^Photo could not load/);
+    assert.equal(env.root.querySelector('#filter-kind option[value=photo]')!.textContent,'Photos only');
+  }finally{dispose();clearDraft(id);env.restore();}
+});
