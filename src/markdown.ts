@@ -14,7 +14,7 @@ export function createMarkdownRenderer(window: WindowLike): (source: string) => 
   });
   return source=>purifier.sanitize(parsedMarkdown(source),{
     ALLOWED_TAGS:['p','br','hr','h1','h2','h3','h4','h5','h6','strong','em','del','a','ul','ol','li','blockquote','pre','code','table','thead','tbody','tr','th','td','input'],
-    ALLOWED_ATTR:['href','target','rel','referrerpolicy','start','disabled','checked','type','aria-label'],
+    ALLOWED_ATTR:['href','target','rel','referrerpolicy','start','disabled','checked','type','aria-label','align'],
     ALLOW_DATA_ATTR:false,ALLOW_ARIA_ATTR:false,RETURN_DOM_FRAGMENT:true
   });
 }

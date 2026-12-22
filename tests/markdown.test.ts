@@ -14,6 +14,15 @@ test('the exact preview/detail pipeline supports Markdown and inert task boxes',
   }finally{dom.window.close();}
 });
 
+test('table column alignment survives sanitizing',()=>{
+  const dom=new JSDOM('<!doctype html><body></body>',{url:'https://board.example'});
+  try{
+    const render=createMarkdownRenderer(dom.window as unknown as WindowLike);
+    const cells=render('| L | C | R |\n|---|:-:|--:|\n| 1 | 2 | 3 |').querySelectorAll('td');
+    assert.deepEqual([...cells].map(cell=>cell.getAttribute('align')),[null,'center','right']);
+  }finally{dom.window.close();}
+});
+
 test('raw HTML, executable URLs, images, SVG, forms, and event handlers cannot become active content',()=>{
   const dom=new JSDOM('<!doctype html><body></body>',{url:'https://board.example'});
   try{
