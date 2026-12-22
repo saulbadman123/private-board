@@ -291,3 +291,15 @@ test('a cut that runs through a code block is flagged for the reader to adjust, 
     assert.equal(env.$<HTMLTextAreaElement>('#note-body').value,text);
   }finally{dispose();clearDraft(id);env.restore();}
 });
+
+test('the Table button inserts a table as its own block, keeps the selected text, and selects the first heading',()=>{
+  const env=environment(),id=randomUUID();let dispose=()=>{};
+  try{
+    globalThis.fetch=async()=>Response.json({entries:[],nextCursor:null});
+    dispose=mountBoard(setup(env,id).options);
+    const textarea=env.$<HTMLTextAreaElement>('#note-body');
+    type(env,'Intro');textarea.setSelectionRange(0,5);click(env,'[data-format=table]');
+    assert.equal(draftFor(id).markdown,'Intro\n\n| Column 1 | Column 2 |\n| --- | --- |\n| Cell | Cell |\n\n');
+    assert.equal(textarea.value.slice(textarea.selectionStart,textarea.selectionEnd),'Column 1');
+  }finally{dispose();clearDraft(id);env.restore();}
+});

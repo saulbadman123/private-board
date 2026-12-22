@@ -12,7 +12,7 @@ export type NoteComposerOptions = {
   denied: (error: unknown) => boolean; finish: (result: PostResponse, message: string) => void;
   renderPreview: (target: HTMLElement, source: string) => void; cancelPreview: () => void;
 };
-const formats = [['Bold', 'bold'], ['Italic', 'italic'], ['List', 'list'], ['Link', 'link'], ['Code', 'code']] as const;
+const formats = [['Bold', 'bold'], ['Italic', 'italic'], ['List', 'list'], ['Link', 'link'], ['Code', 'code'], ['Table', 'table']] as const;
 const LIMIT = MAX_NOTE_CHARACTERS.toLocaleString();
 const count = (text: string) => characterCount(text).toLocaleString();
 const kindLabel: Record<BoundaryKind, string> = {
@@ -114,6 +114,16 @@ export function mountNoteComposer(options: NoteComposerOptions): () => void {
   form.querySelectorAll<HTMLButtonElement>('[data-format]').forEach(button => button.addEventListener('click', () => {
     if (draft.attempt) return;
     const start = textarea.selectionStart, end = textarea.selectionEnd, selection = textarea.value.slice(start, end), kind = button.dataset.format;
+    if (kind === 'table') {
+      // Goes after any selection so no text is replaced, with a blank line each side so it parses as a table.
+      const before = textarea.value.slice(0, end), after = textarea.value.slice(end);
+      const lead = !before || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
+      const trail = after.startsWith('\n\n') ? '' : after.startsWith('\n') ? '\n' : '\n\n';
+      textarea.setRangeText(`${lead}| Column 1 | Column 2 |\n| --- | --- |\n| Cell | Cell |${trail}`, end, end);
+      const heading = end + lead.length + 2;
+      textarea.setSelectionRange(heading, heading + 'Column 1'.length); textarea.focus(); textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
     const wraps: Record<string, [string, string, string]> = { bold: ['**', '**', 'bold text'], italic: ['_', '_', 'italic text'], link: ['[', '](https://example.com)', 'link text'], code: ['`', '`', 'code'] };
     let insert: string;
     if (kind === 'list') insert = (selection || 'First item\nSecond item').split('\n').map(line => `- ${line}`).join('\n');
