@@ -149,7 +149,7 @@ function showBoard(response: BoardResponse) {
   const match = location.pathname.match(boardPattern);
   const view = match?.[2] ? 'read' : match?.[3] ? 'compose' : 'feed';
   frame(`<section class="board-header"><div class="board-title"><h1>${escape(response.board.title)}</h1><p class="privacy-line">${icon('lock')} Private · password required${response.board.listed ? ' · Listed in search' : ''}</p></div><div class="board-actions"><button id="copy-link" class="secondary" aria-label="Copy board link">${icon('link')}<span class="action-label">Copy link</span></button><button id="lock-board" class="icon-button" aria-label="Lock this board" title="Lock this board">${icon('lock')}</button></div></section><div id="board-content"></div>`, true, view);
-  disposeBoard=mountBoard({container:root.querySelector<HTMLElement>('#board-content')!,response,entryId:match?.[2]?.toLowerCase(),view:match?.[3]?'compose':'feed',mode:composeMode(),modeChanged:mode=>history.replaceState(history.state,'',`${location.pathname}?mode=${mode}`),signal:request!.signal,navigate,expired:message=>gate(response.board.id,message),toast,whenVisible:action=>session.defer(response.board.id,action)});
+  disposeBoard=mountBoard({container:root.querySelector<HTMLElement>('#board-content')!,response,entryId:match?.[2]?.toLowerCase(),view:match?.[3]?'compose':'feed',mode:composeMode(),modeChanged:mode=>setQuery('mode',mode),replyTo:replyParam(),replyDropped:()=>setQuery('reply',null),signal:request!.signal,navigate,expired:message=>gate(response.board.id,message),toast,whenVisible:action=>session.defer(response.board.id,action)});
   root.querySelector<HTMLButtonElement>('#copy-link')!.addEventListener('click', async () => {
     const url = `${location.origin}/b/${response.board.id}`;
     try { await navigator.clipboard.writeText(url); toast('Board link copied. Share the password separately.'); }
@@ -181,6 +181,17 @@ function wipe(boardId: string) { disposeBoard?.(); disposeBoard = undefined; cle
 function composeMode(): 'write' | 'draw' | 'photo' | undefined {
   const mode = new URLSearchParams(location.search).get('mode');
   return mode === 'write' || mode === 'draw' || mode === 'photo' ? mode : undefined;
+}
+// /b/{id}/new?reply={entryId} writes a reply to that post.
+function replyParam(): string | undefined {
+  const reply = new URLSearchParams(location.search).get('reply')?.toLowerCase();
+  return reply && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(reply) ? reply : undefined;
+}
+// Changes one query setting of the current page without adding a history entry.
+function setQuery(name: string, value: string | null) {
+  const params = new URLSearchParams(location.search);
+  if (value === null) params.delete(name); else params.set(name, value);
+  history.replaceState(history.state, '', `${location.pathname}${params.size ? `?${params}` : ''}`);
 }
 function scheduleExpiry(boardId: string, expiresAt: string) {
   clearTimeout(expiryTimer);

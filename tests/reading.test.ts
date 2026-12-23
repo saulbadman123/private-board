@@ -132,7 +132,7 @@ test('photo cards are labelled, show the picture and description, and the type f
     const images=cards.map(card=>card.querySelector('img')!);
     assert.deepEqual(images.map(image=>image.alt),['Over the sea','Photo']);
     assert.deepEqual([images[0].getAttribute('width'),images[0].getAttribute('height'),images[0].getAttribute('loading')],['1200','1600','lazy']);
-    assert.equal(images[0].getAttribute('src'),`/api/boards/${id}/entries/${entries[0].id}/image`);
+    assert.equal(images[0].getAttribute('src'),`/api/boards/${id}/entries/${entries[0].id}/image?size=small`);
     // The stylesheet caps a photo at its own width, so a small one is not stretched and blurred.
     assert.equal(images[0].style.getPropertyValue('--natural'),'1200px');
     assert(cards[0].querySelector('.drawing-frame.is-photo'));assert.match(cards[0].querySelector('.image-error')!.textContent!,/^Photo could not load/);

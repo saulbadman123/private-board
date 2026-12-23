@@ -1,6 +1,7 @@
 import { api, apiBlob, ApiError } from './api.ts';
 import type { BoardResponse } from './api.ts';
-import type { Entry, EntryPage, EntrySummary, PostResponse } from '../shared/contracts.ts';
+import type { Entry, EntryPage, EntrySummary, PostResponse, Related } from '../shared/contracts.ts';
+import { shorten } from './label.ts';
 import { escapeHtml } from '../shared/escape.ts';
 import { draftFor, drawingDraftFor, photoDraftFor } from './drafts.ts';
 import {mountBrowse} from './browse.ts';
@@ -15,19 +16,14 @@ export type BoardView='feed'|'compose';
 export type ComposeMode='write'|'draw'|'photo';
 const MODES:ComposeMode[]=['write','draw','photo'];
 // `mode` comes from /new?mode=; without it the composer reopens in the mode last used. `modeChanged` reports the user's own switches.
-type Options={container:HTMLElement;response:BoardResponse;entryId?:string;view?:BoardView;mode?:ComposeMode;modeChanged?:(mode:ComposeMode)=>void;signal:AbortSignal;navigate:(path:string)=>void;expired:(message:string)=>void;toast:(message:string)=>void;whenVisible?:(action:()=>void)=>void;};
+type Options={container:HTMLElement;response:BoardResponse;entryId?:string;view?:BoardView;mode?:ComposeMode;modeChanged?:(mode:ComposeMode)=>void;replyTo?:string;replyDropped?:()=>void;signal:AbortSignal;navigate:(path:string)=>void;expired:(message:string)=>void;toast:(message:string)=>void;whenVisible?:(action:()=>void)=>void;};
 // Hand-off from the composer page to the board page. Held in memory only, never in the URL.
 let justPosted:{boardId:string;result:PostResponse}|null=null;
 function date(value: string) { return new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}); }
 function tagsMarkup(tags: string[]) { return tags.length ? `<div class="entry-tags">${tags.map(t=>`<span>#${escapeHtml(t)}</span>`).join('')}</div>` : ''; }
 // Untitled entries get a short label from their first words so they can be told apart in a list. Display only: the stored title stays empty.
 function derivedLabel(entry: EntrySummary): string | null {
-  const words=(entry.kind==='note'?entry.excerpt:entry.drawing_caption??'').trim();
-  if(!words)return null;
-  const chars=[...words];
-  if(chars.length<=60)return words;
-  const cut=chars.slice(0,60).join('');
-  return `${cut.replace(/\s+\S*$/,'')||cut}…`;
+  return shorten(entry.kind==='note'?entry.excerpt:entry.drawing_caption??'')||null;
 }
 const scroller=()=>document.documentElement;
 function internalLink(el: HTMLAnchorElement, navigate: Options['navigate']) {
@@ -46,7 +42,7 @@ export function mountBoard(options: Options): () => void {
   // With `link`, the picture opens the entry. That link repeats the title link, so it stays out of the tab order and the accessibility tree.
   function drawingMarkup(entry:{id:string;kind:string;title:string|null;drawing_caption?:string|null;width?:number|null;height?:number|null},link?:string){
     const photo=entry.kind==='photo',alt=entry.drawing_caption||(photo?'Photo':entry.title||'Anonymous drawing');
-    const image=`<img class="private-drawing" src="/api/boards/${boardId}/entries/${entry.id}/image" width="${entry.width??1024}" height="${entry.height??768}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async"/>`;
+    const image=`<img class="private-drawing" src="/api/boards/${boardId}/entries/${entry.id}/image${link?'?size=small':''}" width="${entry.width??1024}" height="${entry.height??768}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async"/>`;
     return `<div class="drawing-frame${photo?' is-photo':''}">${link?`<a class="drawing-link" href="${link}" tabindex="-1" aria-hidden="true">${image}</a>`:image}<p class="image-error" hidden>${photo?'Photo':'Drawing'} could not load. <button type="button" class="text-button image-retry">Retry image</button></p></div>`;
   }
   function wireImages(target:HTMLElement){
@@ -81,11 +77,16 @@ export function mountBoard(options: Options): () => void {
     const target=container.querySelector<HTMLElement>('#entry-content')!;
     void (async()=>{
       try {
-        const {entry}=await api<{entry:Entry}>(`/api/boards/${boardId}/entries/${options.entryId}`,undefined,signal);
+        const {entry,parent,replies=[]}=await api<{entry:Entry;parent?:Related|null;replies?:Related[]}>(`/api/boards/${boardId}/entries/${options.entryId}`,undefined,signal);
         if(!alive())return;
         target.removeAttribute('role');
         const noun=entry.kind==='photo'?'Photo':'Drawing';
-        target.innerHTML=`<article class="entry-full"><div class="entry-meta"><span>${entry.kind.toUpperCase()} · ${escapeHtml(date(entry.created_at))}</span><span>Permanent</span></div>${entry.title?`<h2 class="entry-title">${escapeHtml(entry.title)}</h2>`:''}${entry.kind!=='note'?drawingMarkup(entry)+`<div class="view-modes" role="group" aria-label="${noun} view"><button type="button" id="view-fit" aria-pressed="true">Fit</button><button type="button" id="view-actual" aria-pressed="false">100%</button><button type="button" id="view-expand">Expand</button></div>`+(entry.drawing_caption?`<p class="drawing-caption">${escapeHtml(entry.drawing_caption)}</p>`:''):'<div class="markdown entry-markdown"></div>'}${tagsMarkup(entry.tags)}<div class="entry-footer"><div class="entry-actions"><button id="copy-entry" class="secondary" type="button">Copy entry link</button>${entry.kind==='note'?'<button id="copy-markdown" class="secondary" type="button">Copy Markdown</button>':'<button id="download-drawing" class="secondary" type="button">Download image</button>'}</div><span>Shared anonymously</span></div><div id="copy-fallback" class="copy-fallback" hidden><label for="fallback-text">Select the text and press Ctrl+C (Cmd+C on a Mac).</label><textarea id="fallback-text" readonly rows="8"></textarea></div></article>`;
+        const linkTo=(item:Related)=>`<a href="/b/${boardId}/e/${item.id}">${escapeHtml(item.title||shorten(item.excerpt)||`Untitled ${item.kind}`)}</a>`;
+        const answering=entry.kind==='note'&&entry.reply_to?`<p class="reply-to-line">${parent?`Replying to ${linkTo(parent)}`:'Replying to a post that was removed'}</p>`:'';
+        const answers=replies.length?`<section class="replies" aria-label="Replies"><h3>Replies</h3><ul>${replies.map(item=>`<li>${linkTo(item)} <span>${escapeHtml(date(item.created_at))}</span></li>`).join('')}</ul>${replies.length>=50?'<p>Showing the first 50 replies.</p>':''}</section>`:'';
+        target.innerHTML=`<article class="entry-full"><div class="entry-meta"><span>${entry.kind.toUpperCase()} · ${escapeHtml(date(entry.created_at))}</span><span>Permanent</span></div>${answering}${entry.title?`<h2 class="entry-title">${escapeHtml(entry.title)}</h2>`:''}${entry.kind!=='note'?drawingMarkup(entry)+`<div class="view-modes" role="group" aria-label="${noun} view"><button type="button" id="view-fit" aria-pressed="true">Fit</button><button type="button" id="view-actual" aria-pressed="false">100%</button><button type="button" id="view-expand">Expand</button></div>`+(entry.drawing_caption?`<p class="drawing-caption">${escapeHtml(entry.drawing_caption)}</p>`:''):'<div class="markdown entry-markdown"></div>'}${tagsMarkup(entry.tags)}<div class="entry-footer"><div class="entry-actions"><button id="reply-entry" type="button" class="secondary">Reply</button><button id="copy-entry" class="secondary" type="button">Copy entry link</button>${entry.kind==='note'?'<button id="copy-markdown" class="secondary" type="button">Copy Markdown</button>':'<button id="download-drawing" class="secondary" type="button">Download image</button>'}</div><span>Shared anonymously</span></div><div id="copy-fallback" class="copy-fallback" hidden><label for="fallback-text">Select the text and press Ctrl+C (Cmd+C on a Mac).</label><textarea id="fallback-text" readonly rows="8"></textarea></div></article>${answers}`;
+        target.querySelectorAll<HTMLAnchorElement>('.reply-to-line a,.replies a').forEach(link=>internalLink(link,navigate));
+        target.querySelector<HTMLButtonElement>('#reply-entry')!.addEventListener('click',()=>navigate(`/b/${boardId}/new?mode=write&reply=${entry.id}`));
         if(entry.kind==='note')void markdown(target.querySelector<HTMLElement>('.entry-markdown')!,entry.markdown,++previewVersion);
         else{
           wireImages(target);
@@ -130,6 +131,8 @@ export function mountBoard(options: Options): () => void {
   const draft=draftFor(boardId);
 
   if (options.view==='compose') {
+    // The address names the post being answered. Without it, an empty draft is not a reply to anything.
+    if(!draft.attempt){if(options.replyTo)draft.replyTo=options.replyTo;else if(!draft.hasContent())draft.replyTo=null;}
     scroller().scrollTop=0;
     container.innerHTML=`<a id="back-board" class="text-link" href="/b/${boardId}">← Back to board</a><section class="composer" aria-label="Write a note"><div class="composer-heading"><div><h2>Write a note</h2><p>Something small. Something worth keeping.</p></div></div><div id="composer-body"></div></section>`;
     const back=container.querySelector<HTMLAnchorElement>('#back-board')!;
@@ -174,12 +177,12 @@ export function mountBoard(options: Options): () => void {
       }
     }
     modeTabs.forEach((tab,index)=>{tab.addEventListener('click',()=>selectMode(MODES[index],true));tab.addEventListener('keydown',event=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?MODES.length-1:(index+(event.key==='ArrowRight'?1:MODES.length-1))%MODES.length;selectMode(MODES[next],true);modeTabs[next].focus();}});});
-    const disposeNote=mountNoteComposer({host:container.querySelector<HTMLElement>('#composer-body')!,boardId,draft,signal,alive,navigate,toast,denied,finish,renderPreview:(target,source)=>{void markdown(target,source,++previewVersion);},cancelPreview:()=>{previewVersion++;}});
+    const disposeNote=mountNoteComposer({host:container.querySelector<HTMLElement>('#composer-body')!,boardId,draft,signal,alive,navigate,toast,denied,finish,renderPreview:(target,source)=>{void markdown(target,source,++previewVersion);},cancelPreview:()=>{previewVersion++;},replyDropped:options.replyDropped});
     selectMode(options.mode??draft.mode);
     return ()=>{active=false;previewVersion++;cancelFeed();signal.removeEventListener('abort',cancelFeed);disposeNote();disposeDrawing?.();disposePhoto?.();};
   }
 
-  container.innerHTML=`<div class="feed-heading"><span>THE BOARD <small>· Posts are permanent</small></span><button id="refresh-feed" class="text-button" type="button">Refresh</button></div><div id="feed-status" class="feed-status" role="status"></div><section id="feed" aria-label="Board notes"></section><div class="pagination"><button id="previous-page" class="secondary" type="button" hidden>Previous page</button><button id="next-page" class="secondary" type="button" hidden>Older notes</button></div>`;
+  container.innerHTML=`<div class="feed-heading"><span>THE BOARD <small>· Posts are permanent</small></span><div class="feed-actions"><button id="export-board" class="text-button" type="button">Export</button><button id="refresh-feed" class="text-button" type="button">Refresh</button></div></div><p id="export-status" class="post-status" hidden><span role="status"></span> <span></span> <button id="cancel-export" class="text-button" type="button">Cancel</button></p><div id="feed-status" class="feed-status" role="status"></div><section id="feed" aria-label="Board notes"></section><div class="pagination"><button id="previous-page" class="secondary" type="button" hidden>Previous page</button><button id="next-page" class="secondary" type="button" hidden>Older notes</button></div>`;
   const disposeMenu=mountComposeMenu({container,boardId,navigate,drafts});
   const feed=container.querySelector<HTMLElement>('#feed')!;
   const feedStatus=container.querySelector<HTMLElement>('#feed-status')!;
@@ -205,7 +208,7 @@ export function mountBoard(options: Options): () => void {
     const heading=entry.title?escapeHtml(entry.title):label?`<span class="sr-only">Untitled ${kind}: </span>${escapeHtml(label)}`:`Untitled ${kind}`;
     // A short note's whole text is already its label; showing it twice adds nothing.
     const excerpt=entry.excerpt&&entry.excerpt.trim()!==label?`<p class="note-excerpt">${escapeHtml(entry.excerpt)}</p>`:'';
-    item.innerHTML=`<div class="entry-meta"><span>${kind.toUpperCase()} · ${escapeHtml(date(entry.created_at))}</span></div><h2${entry.title?'':' class="untitled"'}><a href="${href}">${heading}</a></h2>${entry.kind!=='note'?drawingMarkup(entry,href):''}${excerpt}${tagsMarkup(entry.tags)}`;
+    item.innerHTML=`<div class="entry-meta"><span>${kind.toUpperCase()} · ${escapeHtml(date(entry.created_at))}${entry.reply_to?' · REPLY':''}</span></div><h2${entry.title?'':' class="untitled"'}><a href="${href}">${heading}</a></h2>${entry.kind!=='note'?drawingMarkup(entry,href):''}${excerpt}${tagsMarkup(entry.tags)}`;
     item.querySelectorAll<HTMLAnchorElement>('a').forEach(link=>internalLink(link,navigate));
     item.querySelectorAll<HTMLElement>('.entry-tags>span').forEach((span,index)=>{
       const button=document.createElement('button');button.type='button';button.textContent=span.textContent;button.setAttribute('aria-label',`Filter by tag ${entry.tags[index]}`);
@@ -260,6 +263,30 @@ export function mountBoard(options: Options): () => void {
   previous.addEventListener('click',()=>{if(page>0)void loadPage(false,page-1,'feed');});
   next.addEventListener('click',()=>{if(nextCursor){cursors[page+1]=nextCursor;void loadPage(false,page+1,'feed');}});
   container.querySelector<HTMLButtonElement>('#refresh-feed')!.addEventListener('click',()=>void loadPage(true));
+  // ponytail: leaving the feed cancels the export; move it above the router if people need to browse while it runs.
+  let exporting:AbortController|undefined;
+  const exportButton=container.querySelector<HTMLButtonElement>('#export-board')!,cancelExport=container.querySelector<HTMLButtonElement>('#cancel-export')!;
+  const exportStatus=container.querySelector<HTMLElement>('#export-status')!;
+  // The first part is announced to screen readers; the running count is not, or it would speak after every post.
+  const [announced,counted]=exportStatus.querySelectorAll('span');
+  const report=(message:string,count='')=>{announced.textContent=message;counted.textContent=count;};
+  cancelExport.addEventListener('click',()=>exporting?.abort());
+  exportButton.addEventListener('click',async()=>{
+    if(!window.confirm('Save every post on this board to a .zip file on this device? The file is not protected by the board password.'))return;
+    const controller=exporting=new AbortController();
+    exportButton.disabled=true;exportStatus.hidden=false;cancelExport.hidden=false;report('Exporting. A large board can take several minutes; stay on this page.');
+    try{
+      const {exportBoard}=await import('./board-export.ts');
+      let posts=0;
+      const blob=await exportBoard({boardId,title:response.board.title,signal:controller.signal,progress:(done,total)=>{posts=total;if(alive())counted.textContent=`${done} of ${total}`;}});
+      if(!alive()||controller.signal.aborted)return;
+      saveBlob(blob,`board-${new Date().toISOString().slice(0,10)}.zip`);report(`${posts} ${posts===1?'post':'posts'} saved to your downloads.`);
+    }catch(error){
+      if(alive()&&!controller.signal.aborted&&!denied(error))report(`Export failed, nothing was saved. ${fail(error)}`);
+    }finally{
+      if(alive()){exportButton.disabled=false;cancelExport.hidden=true;if(controller.signal.aborted)report('Export cancelled.');}
+    }
+  });
   // After posting, start from a fresh first page so the new entry is where it belongs; otherwise resume where the reader left off.
   const posted=justPosted?.boardId===boardId?justPosted:null;
   const resume=posted?null:feedView(boardId);
@@ -269,6 +296,6 @@ export function mountBoard(options: Options): () => void {
   else{clearFeed(boardId);scroller().scrollTop=0;void loadPage();}
   return ()=>{
     if(loaded)saveFeed(boardId,{cursors:[...cursors],page,anchor:readingAnchor(),scrollTop:scroller().scrollTop});
-    active=false;previewVersion++;cancelFeed();signal.removeEventListener('abort',cancelFeed);disposeMenu();
+    active=false;previewVersion++;exporting?.abort();cancelFeed();signal.removeEventListener('abort',cancelFeed);disposeMenu();
   };
 }

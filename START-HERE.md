@@ -2,7 +2,7 @@
 
 ## Upgrading an existing board (photo posts)
 
-In the Supabase SQL Editor, run every file in `supabase/migrations/` that you have not applied yet, in filename order, **then** deploy the new source. From v0.6.0 these are `202612220001_operator_removal.sql` (lets you delete rows yourself; see `docs/RUNBOOK.md` section 5), `202612230001_photos.sql`, `202612230002_password_reset.sql` (lets you change a board password), and `202612240001_restore_dates.sql` (lets a restored backup keep its dates). Until the photos migration is applied, posting a photo fails. The sections below describe earlier upgrades.
+In the Supabase SQL Editor, run every file in `supabase/migrations/` that you have not applied yet, in filename order, **then** deploy the new source. From v0.6.0 these are `202612220001_operator_removal.sql` (lets you delete rows yourself; see `docs/RUNBOOK.md` section 5), `202612230001_photos.sql`, `202612230002_password_reset.sql` (lets you change a board password), `202612240001_restore_dates.sql` (lets a restored backup keep its dates), and `202612240002_replies.sql` (adds replies; apply it before deploying, or opening a post fails). Until the photos migration is applied, posting a photo fails. The sections below describe earlier upgrades.
 
 ## Upgrading from v0.5.0 (drawing room)
 
@@ -22,7 +22,7 @@ For Vercel, apply the new migration, update the source, and redeploy the complet
 
 ## Starting from scratch or an older stage?
 
-Follow `README.md`. A fresh database needs all ten migrations in filename order. A Stage 1 database needs migrations two, three, and four. A Stage 2 database needs migrations three and four. Never rerun migrations already applied successfully.
+Follow `README.md`. A fresh database needs all eleven migrations in filename order. A Stage 1 database needs migrations two, three, and four. A Stage 2 database needs migrations three and four. Never rerun migrations already applied successfully.
 
 Use Node.js 24 LTS, create `.env.local` from `.env.example`, and run `npm ci` then `npm run dev`. Open the Vite address, not the source `index.html` by double-clicking it.
 

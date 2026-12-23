@@ -1,5 +1,7 @@
 import { api, ApiError } from './api.ts';
-import type { PostResponse } from '../shared/contracts.ts';
+import type { Entry, PostResponse } from '../shared/contracts.ts';
+import { shorten } from './label.ts';
+import { isKept, keepDraft } from './draft-storage.ts';
 import type { NoteDraft } from './drafts.ts';
 import { characterCount, MAX_NOTE_CHARACTERS, measureNote, parseTagField, titleProblem } from '../shared/note-limits.ts';
 import { splitAt, startOfNextPost, stepBoundaries, suggestSplit } from './note-overflow.ts';
@@ -11,6 +13,8 @@ export type NoteComposerOptions = {
   alive: () => boolean; navigate: (path: string) => void; toast: (message: string) => void;
   denied: (error: unknown) => boolean; finish: (result: PostResponse, message: string) => void;
   renderPreview: (target: HTMLElement, source: string) => void; cancelPreview: () => void;
+  // The draft stopped being a reply (removed or posted), so the address should stop saying so.
+  replyDropped?: () => void;
 };
 const formats = [['Bold', 'bold'], ['Italic', 'italic'], ['List', 'list'], ['Link', 'link'], ['Code', 'code'], ['Table', 'table']] as const;
 const LIMIT = MAX_NOTE_CHARACTERS.toLocaleString();
@@ -24,7 +28,7 @@ const kindLabel: Record<BoundaryKind, string> = {
 // is too long (review a suggested split, keep one remainder, post it as the next note).
 export function mountNoteComposer(options: NoteComposerOptions): () => void {
   const { host, boardId, draft, signal, alive, navigate, toast, denied, finish, renderPreview, cancelPreview } = options;
-  host.innerHTML = `<form id="note-form"><section id="continue-panel" class="side-panel" aria-labelledby="continue-title" tabindex="-1" hidden><h3 id="continue-title">Saved. The rest is waiting.</h3><p id="continue-text"></p><div class="panel-actions"><button id="continue-remainder" type="button" class="primary">Continue with remaining text</button></div></section><div class="editor-tabs" role="tablist" aria-label="Note editor"><button type="button" id="write-tab" role="tab" aria-selected="true" aria-controls="write-panel">Edit</button><button type="button" id="preview-tab" role="tab" aria-selected="false" tabindex="-1" aria-controls="preview-panel">Preview</button></div><div id="write-panel" role="tabpanel" aria-labelledby="write-tab"><div class="format-toolbar" aria-label="Formatting helpers">${formats.map(([label, type]) => `<button type="button" data-format="${type}" aria-label="Insert ${label.toLowerCase()} formatting">${label}</button>`).join('')}</div><label class="sr-only" for="note-body">Your note in Markdown</label><textarea id="note-body" name="markdown" placeholder="What would you like to leave here?" required spellcheck="true" aria-describedby="note-help note-count"></textarea><div class="editor-hint"><span id="note-help">Markdown welcome. Plain words, too.</span></div></div><div id="preview-panel" role="tabpanel" aria-labelledby="preview-tab" hidden><div id="note-preview" class="markdown"></div></div><div id="note-status" class="note-status"><p id="note-count" class="note-count"></p><div id="over-actions" class="panel-actions" hidden><button id="review-split" type="button" class="secondary">Review split</button><button id="copy-overflow" type="button" class="secondary">Copy remaining text</button></div></div><p id="note-live" class="sr-only" role="status" aria-live="polite"></p><section id="split-review" class="side-panel" aria-labelledby="split-title" tabindex="-1" hidden><h3 id="split-title" tabindex="-1">Review split</h3><p id="split-summary"></p><p id="split-warning" class="form-error" hidden></p><div class="panel-actions"><button id="split-earlier" type="button" class="secondary">Cut earlier</button><button id="split-later" type="button" class="secondary">Cut later</button></div><div class="split-parts"><div><label for="split-first">First part, posted first</label><textarea id="split-first" readonly rows="7"></textarea></div><div><label for="split-rest">Remaining text, kept for the next post</label><textarea id="split-rest" readonly rows="7"></textarea></div></div><p id="split-note" class="small-note" hidden></p><div class="panel-actions"><button id="use-first" type="button" class="primary">Use first part</button><button id="split-copy" type="button" class="secondary">Copy remaining text</button><button id="split-close" type="button" class="secondary">Keep editing</button></div></section><section id="remainder-panel" class="side-panel" aria-labelledby="remainder-title" tabindex="-1" hidden><h3 id="remainder-title" tabindex="-1">Remaining text</h3><p id="remainder-summary"></p><label class="sr-only" for="remainder-text">Remaining text</label><textarea id="remainder-text" readonly rows="5"></textarea><div class="panel-actions"><button id="remainder-copy" type="button" class="secondary">Copy all remaining text</button><button id="undo-split" type="button" class="secondary">Undo split</button></div></section><details id="note-details"><summary>Title & tags <span>(optional)</span></summary><div class="metadata-fields"><div class="field"><label for="note-title">Title</label><input id="note-title" name="title" placeholder="A few words to find it later" aria-describedby="title-error"/><small id="title-error" class="field-error" hidden></small></div><div class="field"><label for="note-tags">Tags</label><input id="note-tags" name="tags" placeholder="ideas, reminders" aria-describedby="tag-help tags-error"/><small id="tag-help">Up to five tags, separated by commas.</small><small id="tags-error" class="field-error" hidden></small></div></div></details><div class="draft-row"><p id="draft-state"></p><div class="draft-actions"><button id="copy-draft" type="button" class="text-button">Copy draft</button><button id="discard-draft" type="button" class="text-button">Discard draft</button></div></div><p id="attempt-hint" class="soft-notice" hidden>Checking the same submission. Keep this tab open and use Retry to avoid posting it twice.</p><p id="form-hint" class="form-hint" hidden></p><p id="post-error" class="form-error" role="alert" hidden></p><div class="post-row"><p>Posts are permanent.<br/><span>Check before posting.</span></p><button id="post-note" class="primary" type="submit" aria-describedby="form-hint">Post note <span aria-hidden="true">↗</span></button></div></form>`;
+  host.innerHTML = `<form id="note-form"><section id="continue-panel" class="side-panel" aria-labelledby="continue-title" tabindex="-1" hidden><h3 id="continue-title">Saved. The rest is waiting.</h3><p id="continue-text"></p><div class="panel-actions"><button id="continue-remainder" type="button" class="primary">Continue with remaining text</button></div></section><p id="reply-banner" class="reply-banner" hidden><span></span> <button id="remove-reply" type="button" class="text-button">Remove</button></p><div class="editor-tabs" role="tablist" aria-label="Note editor"><button type="button" id="write-tab" role="tab" aria-selected="true" aria-controls="write-panel">Edit</button><button type="button" id="preview-tab" role="tab" aria-selected="false" tabindex="-1" aria-controls="preview-panel">Preview</button></div><div id="write-panel" role="tabpanel" aria-labelledby="write-tab"><div class="format-toolbar" aria-label="Formatting helpers">${formats.map(([label, type]) => `<button type="button" data-format="${type}" aria-label="Insert ${label.toLowerCase()} formatting">${label}</button>`).join('')}</div><label class="sr-only" for="note-body">Your note in Markdown</label><textarea id="note-body" name="markdown" placeholder="What would you like to leave here?" required spellcheck="true" aria-describedby="note-help note-count"></textarea><div class="editor-hint"><span id="note-help">Markdown welcome. Plain words, too.</span></div></div><div id="preview-panel" role="tabpanel" aria-labelledby="preview-tab" hidden><div id="note-preview" class="markdown"></div></div><div id="note-status" class="note-status"><p id="note-count" class="note-count"></p><div id="over-actions" class="panel-actions" hidden><button id="review-split" type="button" class="secondary">Review split</button><button id="copy-overflow" type="button" class="secondary">Copy remaining text</button></div></div><p id="note-live" class="sr-only" role="status" aria-live="polite"></p><section id="split-review" class="side-panel" aria-labelledby="split-title" tabindex="-1" hidden><h3 id="split-title" tabindex="-1">Review split</h3><p id="split-summary"></p><p id="split-warning" class="form-error" hidden></p><div class="panel-actions"><button id="split-earlier" type="button" class="secondary">Cut earlier</button><button id="split-later" type="button" class="secondary">Cut later</button></div><div class="split-parts"><div><label for="split-first">First part, posted first</label><textarea id="split-first" readonly rows="7"></textarea></div><div><label for="split-rest">Remaining text, kept for the next post</label><textarea id="split-rest" readonly rows="7"></textarea></div></div><p id="split-note" class="small-note" hidden></p><div class="panel-actions"><button id="use-first" type="button" class="primary">Use first part</button><button id="split-copy" type="button" class="secondary">Copy remaining text</button><button id="split-close" type="button" class="secondary">Keep editing</button></div></section><section id="remainder-panel" class="side-panel" aria-labelledby="remainder-title" tabindex="-1" hidden><h3 id="remainder-title" tabindex="-1">Remaining text</h3><p id="remainder-summary"></p><label class="sr-only" for="remainder-text">Remaining text</label><textarea id="remainder-text" readonly rows="5"></textarea><div class="panel-actions"><button id="remainder-copy" type="button" class="secondary">Copy all remaining text</button><button id="undo-split" type="button" class="secondary">Undo split</button></div></section><details id="note-details"><summary>Title & tags <span>(optional)</span></summary><div class="metadata-fields"><div class="field"><label for="note-title">Title</label><input id="note-title" name="title" placeholder="A few words to find it later" aria-describedby="title-error"/><small id="title-error" class="field-error" hidden></small></div><div class="field"><label for="note-tags">Tags</label><input id="note-tags" name="tags" placeholder="ideas, reminders" aria-describedby="tag-help tags-error"/><small id="tag-help">Up to five tags, separated by commas.</small><small id="tags-error" class="field-error" hidden></small></div></div></details><div class="draft-row"><p id="draft-state"></p><div class="draft-actions"><button id="copy-draft" type="button" class="text-button">Copy draft</button><button id="discard-draft" type="button" class="text-button">Discard draft</button></div></div><div class="keep-draft"><label><input id="keep-draft" type="checkbox" aria-describedby="keep-hint"/> Keep this draft on this device</label><small id="keep-hint">Anyone using this browser profile could read it.</small></div><p id="attempt-hint" class="soft-notice" hidden>Checking the same submission. Keep this tab open and use Retry to avoid posting it twice.</p><p id="form-hint" class="form-hint" hidden></p><p id="post-error" class="form-error" role="alert" hidden></p><div class="post-row"><p>Posts are permanent.<br/><span>Check before posting.</span></p><button id="post-note" class="primary" type="submit" aria-describedby="form-hint">Post note <span aria-hidden="true">↗</span></button></div></form>`;
   const $ = <T extends HTMLElement>(selector: string) => host.querySelector<T>(selector)!;
   const form = $<HTMLFormElement>('#note-form'), textarea = $<HTMLTextAreaElement>('#note-body');
   const titleInput = $<HTMLInputElement>('#note-title'), tagsInput = $<HTMLInputElement>('#note-tags');
@@ -37,6 +41,18 @@ export function mountNoteComposer(options: NoteComposerOptions): () => void {
   if (draft.title || draft.tags) $<HTMLDetailsElement>('#note-details').open = true;
   let current: { source: string; split: Split; steps: Boundary[] } | null = null;   // the split under review
   let wasOver = false;
+  // Which post the banner has been asked to name, and what it was called.
+  let named = '', parentName = 'a post';
+  async function nameParent(id: string) {
+    named = id; parentName = 'a post';
+    try {
+      const { entry } = await api<{ entry: Entry }>(`/api/boards/${boardId}/entries/${id}`, undefined, signal);
+      parentName = shorten(entry.title || (entry.kind === 'note' ? entry.markdown : entry.drawing_caption) || '') || `an untitled ${entry.kind}`;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) parentName = 'a post that was removed';
+    }
+    if (alive() && draft.replyTo === id) render();
+  }
   const announce = (message: string) => { live.textContent = message; };
 
   function problems() {
@@ -47,9 +63,18 @@ export function mountNoteComposer(options: NoteComposerOptions): () => void {
     message.hidden = !text; message.textContent = text ?? '';
     invalid(input, !!text);
   }
+  // The stored copy is rewritten only when this screen's draft changes, so that just showing it never
+  // overwrites newer text from another tab.
+  const state = () => JSON.stringify([draft.title, draft.markdown, draft.tags, draft.replyTo, draft.remainder, draft.split, draft.continuation, draft.attempt]);
+  let written = state();
   function render() {
     const frozen = !!draft.attempt, value = textarea.value, size = measureNote(value), over = value !== '' && !size.ok;
     const { title, tags } = problems(), blocked = !!(title || tags);
+    const banner = $('#reply-banner');
+    banner.hidden = !draft.replyTo;
+    if (draft.replyTo && draft.replyTo !== named) void nameParent(draft.replyTo);
+    banner.querySelector('span')!.textContent = draft.replyTo ? `Replying to ${parentName}` : '';
+    $<HTMLButtonElement>('#remove-reply').disabled = frozen;
     textarea.readOnly = frozen; titleInput.readOnly = frozen; tagsInput.readOnly = frozen;
     form.querySelectorAll<HTMLButtonElement>('[data-format]').forEach(button => { button.disabled = frozen; });
     // Length feedback sits outside the Edit and Preview panels, so it is visible in both.
@@ -70,14 +95,18 @@ export function mountNoteComposer(options: NoteComposerOptions): () => void {
     $('#form-hint').textContent = hint; $('#form-hint').hidden = !hint;
     // Draft feedback: where the text lives, and the two ways out of it.
     const holding = !frozen && !draft.pending && draft.hasContent();
-    $('#draft-state').textContent = holding ? 'Draft kept in this tab only. It is not saved or synced.' : '';
+    const snapshot = state();
+    if (snapshot !== written) { written = snapshot; keepDraft(boardId, draft); }
+    const kept = isKept(boardId);
+    $<HTMLInputElement>('#keep-draft').checked = kept;
+    $('#draft-state').textContent = !holding ? '' : kept ? 'Draft saved on this device. It is not synced.' : 'Draft kept in this tab only. It is not saved or synced.';
     $('#copy-draft').hidden = !holding || !value.trim(); $<HTMLButtonElement>('#discard-draft').hidden = !holding;
     // Remaining text and the saved first part.
     const waiting = draft.remainder.trim() !== '';
     remainder.panel.hidden = !waiting;
     if (waiting) {
       remainder.text.value = draft.remainder;
-      remainder.summary.textContent = `${count(draft.remainder)} characters wait here for the next post. They are kept in this tab only: not saved, not synced, and lost if the tab is reloaded or closed.`;
+      remainder.summary.textContent = `${count(draft.remainder)} characters wait here for the next post. ${kept ? 'They are saved on this device with the draft, and not synced.' : 'They are kept in this tab only: not saved, not synced, and lost if the tab is reloaded or closed.'}`;
     }
     remainder.undo.hidden = !draft.split || frozen;
     cont.panel.hidden = !(draft.continuation && waiting);
@@ -99,6 +128,15 @@ export function mountNoteComposer(options: NoteComposerOptions): () => void {
     render();
   }
   textarea.addEventListener('input', () => edited(true));
+  $<HTMLInputElement>('#keep-draft').addEventListener('change', event => {
+    const box = event.currentTarget as HTMLInputElement, wanted = box.checked;
+    keepDraft(boardId, draft, wanted); render();
+    if (box.checked !== wanted) toast('This browser would not keep the draft.');
+  });
+  $('#remove-reply').addEventListener('click', () => {
+    if (draft.attempt) return;
+    draft.replyTo = null; draft.error = ''; options.replyDropped?.(); render(); textarea.focus(); announce('This note is no longer a reply.');
+  });
   // The title and tags are not part of what is being split, so changing them leaves an open review alone.
   for (const input of [titleInput, tagsInput]) input.addEventListener('input', () => edited(false));
   function selectTab(index: number) {
@@ -148,7 +186,8 @@ export function mountNoteComposer(options: NoteComposerOptions): () => void {
     review.earlier.disabled = !current.steps.some(boundary => boundary.pos < split.pos);
     review.later.disabled = !current.steps.some(boundary => boundary.pos > split.pos);
     const waiting = draft.remainder.trim() !== '';
-    review.note.hidden = !waiting || trailing; review.note.textContent = waiting ? 'Other remaining text is already waiting. Continue with it or copy it first, then split this note.' : '';
+    const caution = waiting ? 'Other remaining text is already waiting. Continue with it or copy it first, then split this note.' : draft.replyTo ? 'Only the first part will be a reply.' : '';
+    review.note.hidden = !caution || trailing; review.note.textContent = caution;
     render();
   }
   function openReview() {
@@ -214,7 +253,7 @@ export function mountNoteComposer(options: NoteComposerOptions): () => void {
     if (draft.attempt || draft.pending) return;
     const extra = draft.remainder.trim() ? ' and the remaining text' : '';
     if (!window.confirm(`Discard this draft${extra}? This cannot be undone.`)) return;
-    draft.discard(); textarea.value = ''; titleInput.value = ''; tagsInput.value = ''; preview.replaceChildren(); closeReview(); selectTab(0); render();
+    draft.discard(); options.replyDropped?.(); textarea.value = ''; titleInput.value = ''; tagsInput.value = ''; preview.replaceChildren(); closeReview(); selectTab(0); render();
     announce('Draft discarded.'); textarea.focus();
   });
 
@@ -231,8 +270,9 @@ export function mountNoteComposer(options: NoteComposerOptions): () => void {
     try {
       const result = await api<PostResponse>(`/api/boards/${boardId}/entries`, payload, signal);
       if (!result?.entry || result.entry.board_id !== boardId || result.entry.kind !== 'note' || typeof result.entry.id !== 'string' || result.entry.markdown !== payload.markdown.replace(/\r\n?/g, '\n')) throw new ApiError('Posting could not be confirmed. Retry to check the same submission.', 503, 'UNCERTAIN_RESPONSE');
-      draft.saved(result.entry.id);
+      draft.saved(result.entry.id); keepDraft(boardId, draft);
       if (!alive()) return;
+      if (payload.replyTo) options.replyDropped?.();
       textarea.value = ''; titleInput.value = ''; tagsInput.value = ''; preview.replaceChildren(); closeReview(); selectTab(0);
       if (draft.continuation) {
         // Text is still waiting: stay here so the next part is an explicit choice, not an automatic post.
@@ -244,6 +284,7 @@ export function mountNoteComposer(options: NoteComposerOptions): () => void {
     } catch (error) {
       const definitive = error instanceof ApiError && [400, 409, 413, 415, 422].includes(error.status);
       draft.failed(error instanceof DOMException && error.name === 'AbortError' ? 'Posting was interrupted. Retry to check the same submission.' : error instanceof Error ? error.message : 'Please try again.', definitive);
+      keepDraft(boardId, draft);
       if (alive()) { render(); denied(error); }
     } finally { draft.pending = false; if (alive()) render(); }
   });

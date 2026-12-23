@@ -29,10 +29,14 @@ A small, mobile-first private Markdown, drawing and photo board. Built with Vite
 - Sort newest-first, oldest-first, or by search relevance with stable, filter-bound cursors.
 - Keep browsing preferences when returning from an entry; clear them when explicitly locking.
 - Cancel stale searches and retain current filters after posting, with a direct View entry link.
+- Reply to any post with a note. Replies link both ways and stay if the post they answer is removed.
+- Export a whole board as a `.zip` (Markdown, images and an index), built in the browser. The file is not password-protected, and a large board takes a few minutes because reads are rate-limited.
+- Optionally keep a note draft on this device, so it survives a reload. Off until ticked.
+- Show smaller pictures in the feed; the reader and downloads get the stored image.
 
 A note over 20,000 characters (counted as Unicode characters, so an emoji is one) is never cut off: the editor shows how far over it is, disables Post, and offers **Review split**. The split suggests a paragraph break near the limit (never inside a code block, table, or link when another cut exists, and never inside a character), keeps the rest as one "remaining text" in this tab, and posts nothing until you choose to continue with it. Entries can be copied as Markdown and drawings downloaded.
 
-Notes, drawings and photos cannot be edited or deleted in the app. The database owner can remove them (see `docs/RUNBOOK.md`). Search matches all complete words, case-insensitively, using PostgreSQL's language-neutral `simple` configuration. It is not fuzzy search, substring matching, or drawing OCR. Tags match exactly (lowercase); selecting multiple tags requires all of them. Drafts and browsing preferences stay only in the current tab's memory. Reloading or closing the tab loses them; explicitly locking clears both drafts and browsing preferences. Only the theme preference uses localStorage.
+Notes, drawings and photos cannot be edited or deleted in the app. The database owner can remove them (see `docs/RUNBOOK.md`). Search matches all complete words, case-insensitively, using PostgreSQL's language-neutral `simple` configuration. It is not fuzzy search, substring matching, or drawing OCR. Tags match exactly (lowercase); selecting multiple tags requires all of them. Drafts and browsing preferences stay in the current tab's memory, so reloading or closing the tab loses them. The exception is a note draft with **Keep this draft on this device** ticked: it is saved unencrypted in this browser until posted, discarded, unticked or locked, and is dropped if the board is opened more than 7 days after it was last touched. Drawings and photos are never saved this way. Explicitly locking clears drafts and browsing preferences. localStorage holds only the theme preference and those opted-in drafts.
 
 ## Start locally
 
@@ -42,7 +46,7 @@ Install Node.js 24 LTS. Extract the archive, then open a terminal inside this fo
 npm ci
 ```
 
-Create a dedicated **development** Supabase project. In SQL Editor, run all ten files in `supabase/migrations/` in filename order: foundation, Markdown notes, drawings, search/filters, board directory, large drawings, operator removal, photos, password reset, then restore dates. **On an existing installation, run only the files you have not applied yet, in filename order, before deploying this version.** Photo posts need `202612230001_photos.sql`; without it, posting a photo fails. Do not rerun already-applied migrations. Alternatively, use the Supabase CLI migration workflow described in `docs/SETUP.md`.
+Create a dedicated **development** Supabase project. In SQL Editor, run all eleven files in `supabase/migrations/` in filename order: foundation, Markdown notes, drawings, search/filters, board directory, large drawings, operator removal, photos, password reset, restore dates, then replies. **On an existing installation, run only the files you have not applied yet, in filename order, before deploying this version.** Photo posts need `202612230001_photos.sql`; without it, posting a photo fails. Do not rerun already-applied migrations. Alternatively, use the Supabase CLI migration workflow described in `docs/SETUP.md`.
 
 Copy `.env.example` to `.env.local` (on Windows, `copy .env.example .env.local`; on macOS/Linux, `cp .env.example .env.local`). Fill in your development project URL and server secret key. Generate the independent rate-limit secret with:
 

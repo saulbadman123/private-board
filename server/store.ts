@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { NoteStoreError } from './notes.ts';
-import type { Entry, PostResponse } from '../shared/contracts.ts';
+import type { Entry, PostResponse, Related } from '../shared/contracts.ts';
 import type {SearchRow} from './search.ts';
 import {checksum} from './images.ts';
 import type { AppConfig, Board, BoardCredential, BoardSummary, DrawingInsert, LimitResult, SessionGrant, Store } from './types.ts';
@@ -13,9 +13,10 @@ export function createStore(config: AppConfig): Store {
   const check = (error: unknown) => { if (error) throw new Error('Database operation failed'); };
   function publicEntry(row:Record<string,unknown>):Entry{
     const base={id:row.id,board_id:row.board_id,kind:row.kind,title:row.title,tags:row.tags,created_at:row.created_at};
-    return (row.kind==='note'?{...base,markdown:row.markdown}:{...base,drawing_caption:row.drawing_caption,width:row.width,height:row.height,image_mime:row.image_mime,image_bytes:row.image_bytes}) as Entry;
+    return (row.kind==='note'?{...base,markdown:row.markdown,...(row.reply_to?{reply_to:row.reply_to}:{})}:{...base,drawing_caption:row.drawing_caption,width:row.width,height:row.height,image_mime:row.image_mime,image_bytes:row.image_bytes}) as Entry;
   }
-  const entryColumns='id,board_id,kind,title,markdown,tags,created_at,drawing_caption,width,height,image_mime,image_bytes';
+  const entryColumns='id,board_id,kind,title,markdown,tags,created_at,drawing_caption,width,height,image_mime,image_bytes,reply_to';
+  const relatedColumns='id,kind,title,excerpt,created_at';
   async function postImage(rpc:'post_drawing'|'post_photo',input:DrawingInsert):Promise<PostResponse>{
     const {data,error}=await db.rpc(rpc,{
       p_board_id:input.boardId,p_token_hash:input.tokenHash,p_request_id:input.requestId,p_request_hash:input.hash,
@@ -66,10 +67,11 @@ export function createStore(config: AppConfig): Store {
     async postNote(input) {
       const {data,error}=await db.rpc('post_note',{
         p_board_id:input.boardId,p_token_hash:input.tokenHash,p_request_id:input.requestId,p_request_hash:input.hash,
-        p_title:input.title,p_markdown:input.markdown,p_tags:input.tags,p_excerpt:input.excerpt
+        p_title:input.title,p_markdown:input.markdown,p_tags:input.tags,p_excerpt:input.excerpt,p_reply_to:input.replyTo
       });
       if (error?.code==='42501') throw new NoteStoreError('LOCKED');
       if (error?.code==='P0001') throw new NoteStoreError('CONFLICT');
+      if (error?.code==='23503' && input.replyTo) throw new NoteStoreError('PARENT');
       check(error);
       if (!data?.[0]) throw new Error('Missing note result');
       return data[0] as PostResponse;
@@ -85,8 +87,18 @@ export function createStore(config: AppConfig): Store {
       const {data,error}=await db.from('entries').select(entryColumns).eq('board_id',boardId).eq('id',entryId).maybeSingle();
       check(error); return data ? publicEntry(data) : null;
     },
+    async related(boardId,entry){
+      const onBoard=()=>db.from('entries').select(relatedColumns).eq('board_id',boardId);
+      // ponytail: no paging of replies; the first 50 are enough until a thread outgrows them.
+      const [parent,replies]=await Promise.all([
+        entry.reply_to?onBoard().eq('id',entry.reply_to).maybeSingle():null,
+        onBoard().eq('reply_to',entry.id).order('created_at').order('id').limit(50)
+      ]);
+      check(parent?.error);check(replies.error);
+      return {parent:(parent?.data??null) as Related|null,replies:(replies.data??[]) as Related[]};
+    },
     async submission(boardId,requestId){
-      const {data,error}=await db.from('entries').select('id,board_id,kind,title,markdown,tags,created_at,drawing_caption,width,height,image_mime,image_bytes,request_hash').eq('board_id',boardId).eq('request_id',requestId).maybeSingle();
+      const {data,error}=await db.from('entries').select('id,board_id,kind,title,markdown,tags,created_at,drawing_caption,width,height,image_mime,image_bytes,reply_to,request_hash').eq('board_id',boardId).eq('request_id',requestId).maybeSingle();
       check(error);return data?{entry:publicEntry(data),hash:data.request_hash}:null;
     },
     async putDrawing(objectKey,bytes,mime){

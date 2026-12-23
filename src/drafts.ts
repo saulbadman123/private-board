@@ -3,10 +3,13 @@ import {clearBrowse} from './browse.ts';
 import {clearFeed} from './feed-state.ts';
 import {DrawingHistory} from './drawing-history.ts';
 import {parseTagField} from '../shared/note-limits.ts';
+import {forgetDraft,restoreDraft} from './draft-storage.ts';
 
 export class NoteDraft {
   mode:'write'|'draw'|'photo'='write';
   title=''; markdown=''; tags='';
+  // The post this note answers. A link rather than content, so on its own it does not count as a draft.
+  replyTo: string|null=null;
   attempt: NotePayload | null=null;
   pending=false;
   error='';
@@ -17,7 +20,7 @@ export class NoteDraft {
   continuation: {entryId:string;title:string;tags:string} | null=null;
   hasContent(): boolean { return !!(this.title.trim() || this.markdown.trim() || this.tags.trim() || this.attempt || this.remainder.trim()); }
   begin(): NotePayload {
-    this.attempt ??= {kind:'note',requestId:crypto.randomUUID(),title:this.title.trim() || null,markdown:this.markdown,tags:parseTagField(this.tags).tags};
+    this.attempt ??= {kind:'note',requestId:crypto.randomUUID(),title:this.title.trim() || null,markdown:this.markdown,tags:parseTagField(this.tags).tags,...(this.replyTo?{replyTo:this.replyTo}:{})};
     // Callers get a copy; a retry always uses the frozen original content.
     return structuredClone(this.attempt);
   }
@@ -28,7 +31,8 @@ export class NoteDraft {
   // The post is confirmed. Remaining text is never dropped: it waits for an explicit "Continue".
   saved(entryId?: string) {
     this.continuation=this.remainder.trim()&&entryId?{entryId,title:this.title,tags:this.tags}:null;
-    this.title='';this.markdown='';this.tags='';this.attempt=null;this.pending=false;this.error='';this.split=null;
+    // Only the first part of a split reply is a reply.
+    this.title='';this.markdown='';this.tags='';this.replyTo=null;this.attempt=null;this.pending=false;this.error='';this.split=null;
   }
   // Replace the draft with the first part of a split and keep the rest. Refused while other remaining text is waiting.
   useFirstPart(source: string, first: string, rest: string): boolean {
@@ -50,7 +54,7 @@ export class NoteDraft {
     return true;
   }
   discard() {
-    this.title='';this.markdown='';this.tags='';this.remainder='';this.split=null;this.continuation=null;this.error='';
+    this.title='';this.markdown='';this.tags='';this.remainder='';this.split=null;this.continuation=null;this.replyTo=null;this.error='';
     if (!this.pending) this.attempt=null;
   }
 }
@@ -90,7 +94,7 @@ const photoDrafts=new Map<string,PhotoDraft>();
 export function photoDraftFor(boardId:string){let draft=photoDrafts.get(boardId);if(!draft){draft=new PhotoDraft();photoDrafts.set(boardId,draft);}return draft;}
 const drawingDrafts=new Map<string,DrawingDraft>();
 export function drawingDraftFor(boardId:string){let draft=drawingDrafts.get(boardId);if(!draft){draft=new DrawingDraft();drawingDrafts.set(boardId,draft);}return draft;}
-export function draftFor(boardId: string): NoteDraft { let d=drafts.get(boardId);if (!d) {d=new NoteDraft();drafts.set(boardId,d);} return d; }
-export function clearDraft(boardId: string) { drafts.delete(boardId);drawingDrafts.delete(boardId);photoDrafts.delete(boardId);clearBrowse(boardId);clearFeed(boardId); }
-export function hasDraftsFor(boardId: string): boolean { return !!(drafts.get(boardId)?.hasContent()||drawingDrafts.get(boardId)?.hasContent()||photoDrafts.get(boardId)?.hasContent()); }
+export function draftFor(boardId: string): NoteDraft { let d=drafts.get(boardId);if (!d) {d=new NoteDraft();restoreDraft(boardId,d);drafts.set(boardId,d);} return d; }
+export function clearDraft(boardId: string) { forgetDraft(boardId);drafts.delete(boardId);drawingDrafts.delete(boardId);photoDrafts.delete(boardId);clearBrowse(boardId);clearFeed(boardId); }
+export function hasDraftsFor(boardId: string): boolean { return !!(draftFor(boardId).hasContent()||drawingDrafts.get(boardId)?.hasContent()||photoDrafts.get(boardId)?.hasContent()); }
 export function hasDrafts(): boolean { return [...drafts.values(),...drawingDrafts.values(),...photoDrafts.values()].some(d=>d.hasContent()); }

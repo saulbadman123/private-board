@@ -108,6 +108,8 @@ delete from public.entries where id = '<entry uuid>' returning object_key;
 delete from public.boards where id = '<board uuid>';  -- also deletes its entries and sessions
 ```
 
+Removing a post that has replies leaves the replies in place, marked as replying to a removed post. Delete them too if they quote it.
+
 Then delete the image files in Dashboard -> Storage -> `drawings`: the returned `object_key` for an entry, or the folder named after the board UUID. Deleting rows does not delete files.
 
 Independent backups still hold removed content. Keep a private list of removed IDs, and run the removals again after any restore. Delete the backup copies too if the content must not be retained.
@@ -128,7 +130,7 @@ Independent backups still hold removed content. Keep a private list of removed I
 
 ## 8. Pre-launch checklist
 
-- [ ] Production Supabase project and private `drawings` bucket created; all ten migrations applied in order.
+- [ ] Production Supabase project and private `drawings` bucket created; all eleven migrations applied in order.
 - [ ] Vercel secrets set for production only; `APP_ORIGIN` is the exact HTTPS origin.
 - [ ] Preview deployment tested against the development project (see `SETUP.md` smoke test).
 - [ ] `npm run test:database` passes against the target project.

@@ -38,7 +38,7 @@ Note JSON requests are bounded to 128 KiB before parsing; the body itself is lim
 
 The server normalizes newline style and metadata before hashing the canonical submitted content. The random request ID plus board ID has a unique database constraint. The note RPC does INSERT ON CONFLICT DO NOTHING, never an upsert or update, then verifies that a repeated ID matches the canonical original. It also rechecks and share-locks the board session inside the transaction so a concurrent lock cannot race a successful insert. An acknowledged retry returns the original note; mismatched content returns 409.
 
-The client freezes an attempted draft until the server confirms it or returns a definitive validation/conflict error. Network failures, interrupted responses, expired authorization, and unknown outcomes preserve the request ID. Draft data lives only in memory and is cleared explicitly on lock or confirmed publication. The application reports success only after a valid note acknowledgment.
+The client freezes an attempted draft until the server confirms it or returns a definitive validation/conflict error. Network failures, interrupted responses, expired authorization, and unknown outcomes preserve the request ID. Draft data lives in memory and is cleared explicitly on lock or confirmed publication; a note draft is also written to browser storage only if the person opts in (see "Saved drafts, replies and export"). The application reports success only after a valid note acknowledgment.
 
 Preview and entry views use the same Marked + DOMPurify pipeline. Raw HTML is displayed as escaped text. A narrow tag/attribute allowlist excludes active content, external image loads, embeds, SVG, and styles. Only absolute HTTP/HTTPS links survive, with no-referrer and safe new-tab attributes. Generated task checkboxes are disabled. Markdown, not rendered HTML, is the database source of truth.
 
@@ -88,4 +88,13 @@ API responses add `Cross-Origin-Resource-Policy: same-origin`; static responses 
 - **What search reveals:** board name, creation date and ID of listed boards, nothing more. No entries, counts, activity or hashes. There is deliberately no browse-all list; a query of at least 2 characters is required.
 - **Public endpoint.** `GET /api/boards?q=` needs no session. It is rate limited (30/min per IP, 3,000/min deployment-wide), fails closed if the limiter is down, only accepts a single `q`, reduces it to at most 5 letter/digit words, and passes them to the database as a bound array that is quoted again in SQL. Browser roles cannot call `search_listed_boards`.
 - **Accepted risks of listing.** Names are public and permanent content, with no in-app moderation (use the operator delisting in `RUNBOOK.md`). Listed boards are discoverable password-guessing targets, so they require a password of at least 16 characters; existing unlock limits still apply. Search text appears in hosting request logs but is never written to application logs.
-- **Composer page.** Drafts remain in memory only and survive moving between the board and composer pages. The hand-off of a just-posted entry to the board page is in memory, never in the URL.
+- **Composer page.** Drafts remain in memory (note drafts can be opted into device storage) and survive moving between the board and composer pages. The hand-off of a just-posted entry to the board page is in memory, never in the URL.
+## Saved drafts, replies and export
+
+**Saved drafts** are off by default and apply to notes only. When ticked, the title, text, tags, unsent remainder and any unconfirmed submission are written to `localStorage` under `private-board:draft:<board id>`, unencrypted: anyone using that browser profile, or any script running on this origin, can read them. They are removed by unticking or Lock, emptied on a confirmed post or Discard, and deleted if found more than 7 days after they were last touched, which only happens when that board is opened again. A board password change or an expired session does not remove them; the composer that shows them still requires unlocking.
+
+**Replies** store the parent's ID on the note, with no foreign key: removing a parent never edits or deletes its replies. The server accepts a parent only from the same board, and parent and reply lookups are scoped to the board of the session.
+
+**Export** reads the board through the same authorized, rate-limited routes as the page and builds the zip in the browser. The server keeps no copy. The resulting file is private content outside the password protection.
+
+**Feed previews** are resized on request from the stored, already-validated image, through the same authorization as the original.

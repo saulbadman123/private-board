@@ -4,6 +4,7 @@ import {HttpError} from './errors.ts';
 import {MAX_DRAWING_HEIGHT,MAX_DRAWING_PIXELS,MAX_DRAWING_WIDTH,MAX_IMAGE_BYTES,MAX_PHOTO_SIDE} from '../shared/drawing-limits.ts';
 export {MAX_IMAGE_BYTES};
 export const MAX_DRAWING_REQUEST=3.5*1024*1024;
+const THUMBNAIL_WIDTH=720;
 export const checksum=(data:Uint8Array)=>createHash('sha256').update(data).digest('hex');
 let processing=0;
 
@@ -64,4 +65,13 @@ export async function optimizePhoto(input:Buffer,declaredMime:string){
     if(error instanceof HttpError)throw error;
     throw new HttpError(400,'IMAGE','This photo could not be decoded safely. Choose another file.');
   }finally{processing--;}
+}
+
+// A smaller copy for the feed, made on request from the already-checked stored picture. Null when there is nothing to shrink.
+// ponytail: resized on every request and not behind the two-slot gate above (a full feed would get 503s);
+// store the small copy at upload time if function time or memory becomes a problem.
+export async function thumbnail(bytes:Uint8Array):Promise<Buffer|null>{
+  const source=sharp(bytes,{limitInputPixels:MAX_DRAWING_PIXELS});
+  if(((await source.metadata()).width??0)<=THUMBNAIL_WIDTH)return null;
+  return source.resize({width:THUMBNAIL_WIDTH}).webp({quality:80}).timeout({seconds:5}).toBuffer();
 }

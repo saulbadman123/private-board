@@ -18,6 +18,7 @@ Before you start, read `RUNBOOK.md` (backups, restore, capacity). A launch is no
    8. `supabase/migrations/202612230001_photos.sql` (adds photo posts; apply it **before** deploying a build that offers them)
    9. `supabase/migrations/202612230002_password_reset.sql` (lets the owner set a new board password)
    10. `supabase/migrations/202612240001_restore_dates.sql` (lets a restored backup keep its post dates)
+   11. `supabase/migrations/202612240002_replies.sql` (adds replies; required before deploying this version)
 
    If a file fails, stop and read the error. Do not delete security statements to make it pass.
 3. **Storage:** confirm a bucket named `drawings` exists and is **Private** (migration 1 creates it). Do not add any storage policies.

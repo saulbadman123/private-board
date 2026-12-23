@@ -6,6 +6,7 @@ import {parseFeedQuery,decodeSearchCursor,encodeSearchCursor} from './search.ts'
 import {HttpError} from './errors.ts';
 import {multipart,postDrawing} from './drawings.ts';
 import {postPhoto} from './photos.ts';
+import {thumbnail} from './images.ts';
 import {parseDirectoryQuery} from './directory.ts';
 
 const WEEK = 7 * 24 * 60 * 60;
@@ -169,7 +170,7 @@ export function createApp(store: Store, config: AppConfig, clock: () => number =
           return json(result,result.replayed?200:201);
         }
         const note=prepareNote(await body(request,128*1024));
-        const result=await store.postNote({boardId:boardId!,tokenHash:digestToken(token),requestId:note.requestId,hash:note.hash,title:note.title,markdown:note.markdown,tags:note.tags,excerpt:note.excerpt});
+        const result=await store.postNote({boardId:boardId!,tokenHash:digestToken(token),requestId:note.requestId,hash:note.hash,title:note.title,markdown:note.markdown,tags:note.tags,excerpt:note.excerpt,replyTo:note.replyTo});
         return json(result,result.replayed ? 200 : 201);
       }
       await limit('read', `${digestToken(token)}|${boardId}`, 120, 60);
@@ -185,17 +186,21 @@ export function createApp(store: Store, config: AppConfig, clock: () => number =
         if(entriesMatch[3]){
           const image=await store.drawingImage(boardId!,entriesMatch[2].toLowerCase());
           if(!image)throw new HttpError(404,'NOT_FOUND','This image is unavailable.');
-          return new Response(image.bytes as BodyInit,{headers:{...SECURITY,'Content-Type':image.mime,'Content-Length':String(image.bytes.byteLength),'Content-Disposition':`inline; filename="${image.kind}.${image.mime==='image/webp'?'webp':'png'}"`}});
+          // The stored picture is still a correct answer if it cannot be resized.
+          const small=new URL(request.url).searchParams.get('size')==='small'?await thumbnail(image.bytes).catch(()=>null):null;
+          const bytes=small??image.bytes,mime=small?'image/webp':image.mime;
+          return new Response(bytes as BodyInit,{headers:{...SECURITY,'Content-Type':mime,'Content-Length':String(bytes.byteLength),'Content-Disposition':`inline; filename="${image.kind}.${mime==='image/webp'?'webp':'png'}"`}});
         }
         const entry=await store.entry(boardId!,entriesMatch[2].toLowerCase());
         if (!entry) throw new HttpError(404,'NOT_FOUND','This entry is unavailable.');
-        return json({entry});
+        return json({entry,...await store.related(boardId!,entry)});
       }
       const board = await store.board(boardId!);
       if (!board) throw new HttpError(401, 'LOCKED', 'Enter the board password to continue.');
       return json({ board, expiresAt: grant.expires_at });
     } catch (error) {
       if (error instanceof NoteInputError) return json({error:{code:'NOTE_INPUT',message:error.message}},400);
+      if (error instanceof NoteStoreError && error.code==='PARENT') return json({error:{code:'REPLY',message:'The post you are replying to is no longer on this board. Remove the reply link to post this as a new note.'}},400);
       if (error instanceof NoteStoreError) return json({error:{code:error.code,message:error.code==='LOCKED' ? 'Enter the board password to continue.' : 'This submission ID already belongs to another note. The saved note has not changed.'}},error.code==='LOCKED' ? 401 : 409);
       if (error instanceof HttpError) return json({ error: { code: error.code, message: error.message } }, error.status, error.retryAfter ? { 'Retry-After': String(Math.max(1, Math.ceil(error.retryAfter))) } : {});
       if (error instanceof HashBusyError) return json({ error: { code: 'BUSY', message: 'Please try again in a moment.' } }, 503, { 'Retry-After': '2' });

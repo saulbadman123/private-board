@@ -1,4 +1,4 @@
-import type { Entry, PostResponse } from '../shared/contracts.ts';
+import type { Entry, PostResponse, Related } from '../shared/contracts.ts';
 import type { SearchCursor, SearchRow } from './search.ts';
 import type { FeedQuery } from '../shared/browse.ts';
 export type Board = { id: string; title: string; created_at: string; listed?: boolean };
@@ -17,7 +17,8 @@ export interface Store {
   revoke(tokenHash: string, boardId: string): Promise<void>;
   board(boardId: string): Promise<Board | null>;
   consumeLimit(key: string, limit: number, seconds: number): Promise<LimitResult>;
-  postNote(input: {boardId:string; tokenHash:string; requestId:string; hash:string; title:string|null; markdown:string; tags:string[]; excerpt:string}): Promise<PostResponse>;
+  postNote(input: {boardId:string; tokenHash:string; requestId:string; hash:string; title:string|null; markdown:string; tags:string[]; excerpt:string; replyTo?:string}): Promise<PostResponse>;
+  related(boardId: string, entry: {id:string; reply_to?:string|null}): Promise<{parent:Related|null; replies:Related[]}>;
   entries(boardId: string, query: FeedQuery, cursor: SearchCursor | null): Promise<SearchRow[]>;
   entry(boardId: string, entryId: string): Promise<Entry | null>;
   submission(boardId:string,requestId:string):Promise<{entry:Entry;hash:string}|null>;
