@@ -76,13 +76,15 @@ export class DrawingDraft{
 export class PhotoDraft{
   blob:Blob|null=null;title='';caption='';tags='';
   pending=false;error='';attempt:DrawingAttempt|null=null;
-  hasContent(){return !!(this.blob||this.title.trim()||this.caption.trim()||this.tags.trim()||this.attempt);}
+  // A chosen picture is prepared against the draft, so leaving the screen does not lose it.
+  preparing=false;still=false;choice=0;changed?:()=>void;
+  hasContent(){return !!(this.blob||this.preparing||this.title.trim()||this.caption.trim()||this.tags.trim()||this.attempt);}
   begin(blob:Blob):DrawingAttempt{
     this.attempt??={requestId:crypto.randomUUID(),title:this.title.trim()||null,caption:this.caption.trim(),tags:this.tags.split(',').map(t=>t.trim()).filter(Boolean),blob};
     return {...this.attempt,tags:[...this.attempt.tags]};
   }
   failed(message:string,definitive=false){this.pending=false;this.error=message;if(definitive)this.attempt=null;}
-  saved(){this.blob=null;this.title='';this.caption='';this.tags='';this.pending=false;this.error='';this.attempt=null;}
+  saved(){this.blob=null;this.title='';this.caption='';this.tags='';this.pending=false;this.error='';this.attempt=null;this.preparing=false;this.still=false;this.choice++;}
 }
 const photoDrafts=new Map<string,PhotoDraft>();
 export function photoDraftFor(boardId:string){let draft=photoDrafts.get(boardId);if(!draft){draft=new PhotoDraft();photoDrafts.set(boardId,draft);}return draft;}

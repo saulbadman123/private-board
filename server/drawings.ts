@@ -27,7 +27,7 @@ export async function postDrawing(data:FormData,store:Store,boardId:string,token
   function text(name:string,fallback=''){const value=data.get(name)??fallback;if(typeof value!=='string'||value.length>8192)throw new HttpError(400,'DRAWING','The drawing details are invalid.');return value;}
   let tags:unknown;try{tags=JSON.parse(text('tags','[]'));}catch{throw new HttpError(400,'DRAWING','The drawing tags are invalid.');}
   const meta=prepareNote({kind:'note',requestId:text('requestId'),title:text('title'),tags,markdown:'drawing'});
-  const caption=text('caption').trim();
+  const caption=text('caption').replace(/\r\n?/g,'\n').trim();
   if(characterCount(caption)>MAX_CAPTION_CHARACTERS||caption.includes('\u0000')||Buffer.from(caption).toString('utf8')!==caption)throw new HttpError(400,'DRAWING','Use a description of up to 280 characters.');
   const input=Buffer.from(await image.arrayBuffer());
   const hash=checksum(Buffer.from(JSON.stringify(['drawing',meta.title,caption,meta.tags,checksum(input)])));

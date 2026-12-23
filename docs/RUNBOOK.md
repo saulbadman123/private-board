@@ -59,7 +59,17 @@ Listed boards can be found by name. The application can never change or remove a
 update public.boards set listed = false where id = '<board uuid>';
 ```
 
-The board, its password and its content are unchanged and it still opens from its link. A database trigger allows only this one change (true to false); relisting, renaming and deleting are rejected.
+The board, its password and its content are unchanged and it still opens from its link. A database trigger rejects relisting and renaming.
+
+### Changing a board password (operator only)
+
+For a leaked or forgotten password, after applying `202612230002_password_reset.sql`. The board ID is in its link, after `/b/`. On your own machine (no server keys needed):
+
+```bash
+npm run ops:password -- <board uuid>
+```
+
+It asks for the new password twice without showing it, then prints one `update` statement. Paste it into the Supabase SQL Editor and run it. It should return the board's name. Everyone is signed out of that board and needs the new password; its posts and link are unchanged. A board listed in search needs at least 16 characters, any other at least 12.
 
 ### Removing an entry or a board (operator only, permanent)
 
@@ -92,7 +102,7 @@ Independent backups still hold removed content. Keep a private list of removed I
 
 ## 8. Pre-launch checklist
 
-- [ ] Production Supabase project and private `drawings` bucket created; all eight migrations applied in order.
+- [ ] Production Supabase project and private `drawings` bucket created; all nine migrations applied in order.
 - [ ] Vercel secrets set for production only; `APP_ORIGIN` is the exact HTTPS origin.
 - [ ] Preview deployment tested against the development project (see `SETUP.md` smoke test).
 - [ ] `npm run test:database` passes against the target project.

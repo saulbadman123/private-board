@@ -42,7 +42,7 @@ Install Node.js 24 LTS. Extract the archive, then open a terminal inside this fo
 npm ci
 ```
 
-Create a dedicated **development** Supabase project. In SQL Editor, run all eight files in `supabase/migrations/` in filename order: foundation, Markdown notes, drawings, search/filters, board directory, large drawings, operator removal, then photos. **On an existing installation, run only the files you have not applied yet, in filename order, before deploying this version.** Photo posts need `202612230001_photos.sql`; without it, posting a photo fails. Do not rerun already-applied migrations. Alternatively, use the Supabase CLI migration workflow described in `docs/SETUP.md`.
+Create a dedicated **development** Supabase project. In SQL Editor, run all nine files in `supabase/migrations/` in filename order: foundation, Markdown notes, drawings, search/filters, board directory, large drawings, operator removal, photos, then password reset. **On an existing installation, run only the files you have not applied yet, in filename order, before deploying this version.** Photo posts need `202612230001_photos.sql`; without it, posting a photo fails. Do not rerun already-applied migrations. Alternatively, use the Supabase CLI migration workflow described in `docs/SETUP.md`.
 
 Copy `.env.example` to `.env.local` (on Windows, `copy .env.example .env.local`; on macOS/Linux, `cp .env.example .env.local`). Fill in your development project URL and server secret key. Generate the independent rate-limit secret with:
 

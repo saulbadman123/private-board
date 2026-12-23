@@ -2,7 +2,7 @@
 
 ## Board sessions
 
-Passwords are verified only by the Node.js server with asynchronous scrypt (N=131072, r=8, p=1, maxmem=256 MiB), random 16-byte salts, and constant-time derived-key comparison. Password input is neither normalized nor trimmed. Creation requires 12 Unicode code points and no more than 256 UTF-8 bytes. There is no password reset or privileged creator identity.
+Passwords are verified only by the Node.js server with asynchronous scrypt (N=131072, r=8, p=1, maxmem=256 MiB), random 16-byte salts, and constant-time derived-key comparison. Password input is neither normalized nor trimmed. Creation requires 12 Unicode code points and no more than 256 UTF-8 bytes. There is no privileged creator identity and no password reset in the app. The database owner can set a new password (`RUNBOOK.md` section 5), which ends every session for that board; the application role cannot.
 
 Random 32-byte session secrets live in HttpOnly cookies, never in URLs or localStorage. Only SHA-256 digests of those high-entropy secrets are stored. One browser secret can have separate, expiring board grants. Only recognized active browser tokens are reused, so a caller cannot choose a new session secret. Expiration is checked server-side on every protected operation.
 
@@ -28,7 +28,7 @@ Runtime entries permissions are SELECT and INSERT only. UPDATE/DELETE/TRUNCATE a
 
 No author identity or IP is attached to entries. Hosts can retain access logs, and the operator can read database content. This is not end-to-end encryption. The API logs only a generic backend failure message. There is no telemetry SDK, analytics script, third-party font, or automatically fetched external image.
 
-Private responses use browser/CDN no-store headers. The public static shell is safely cacheable because it contains no board data. Avoid adding private-content service-worker caching later.
+Private responses use browser/CDN no-store headers. The public static shell is safely cacheable because it contains no board data. Avoid adding private-content service-worker caching later. Every response also carries `X-Robots-Tag: noindex, nofollow`, asking search engines not to index the site; it is a request, not access control.
 
 Lost create responses can leave a board the creator does not know how to reach. Board creation and its session grant are atomic, but there is intentionally no account listing or recovery flow. The user should keep the returned link and password.
 

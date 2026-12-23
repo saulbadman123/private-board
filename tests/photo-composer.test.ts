@@ -37,11 +37,12 @@ function compose(env: Env, id: string) {
   const dispose = mountBoard({ container: env.root, view: 'compose', mode: 'photo', response: { board: { id, title: 'Test', created_at: new Date().toISOString() }, expiresAt: new Date(Date.now() + 60000).toISOString() }, signal: new AbortController().signal, navigate: path => { paths.push(path); }, expired: () => {}, toast: message => { toasts.push(message); } });
   return { dispose, paths, toasts };
 }
-function choose(env: Env, type = 'image/png') {
-  const input = env.$<HTMLInputElement>('#photo-file');
-  Object.defineProperty(input, 'files', { configurable: true, value: [new Blob(['source'], { type })] });
-  input.dispatchEvent(new env.dom.window.Event('change', { bubbles: true }));
+function give(env: Env, selector: string, event: string, file: Blob) {
+  const input = env.$<HTMLInputElement>(selector);
+  Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+  input.dispatchEvent(new env.dom.window.Event(event, { bubbles: true }));
 }
+const choose = (env: Env, type = 'image/png') => give(env, '#photo-file', 'change', new Blob(['source'], { type }));
 const type = (env: Env, selector: string, value: string) => { const field = env.$<HTMLInputElement>(selector); field.value = value; field.dispatchEvent(new env.dom.window.Event('input', { bubbles: true })); };
 const submit = (env: Env) => env.$('#photo-form').dispatchEvent(new env.dom.window.Event('submit', { bubbles: true, cancelable: true }));
 const post = (env: Env) => env.$<HTMLButtonElement>('#post-photo');
@@ -134,5 +135,79 @@ test('the three compose tabs cycle with arrow keys and a photo draft is offered 
     dispose = mountBoard({ container: env.root, response: { board: { id, title: 'Test', created_at: new Date().toISOString() }, expiresAt: new Date(Date.now() + 60000).toISOString() }, signal: new AbortController().signal, navigate: () => {}, expired: () => {}, toast: () => {} });
     assert.equal(env.$('#go-photo').textContent, 'Continue photo');
     assert.equal(env.$('#go-photo').getAttribute('href'), `/b/${id}/new?mode=photo`);
+  } finally { dispose(); clearDraft(id); env.restore(); }
+});
+
+test('a photo still being prepared counts as a draft, finishes after leaving, and is there on return', async () => {
+  const env = environment(), id = randomUUID(); let dispose = () => {};
+  let finish = () => {};
+  try {
+    Object.defineProperty(globalThis, 'createImageBitmap', { configurable: true, value: () => new Promise(resolve => { finish = () => resolve({ width: 800, height: 600, close() {} }); }) });
+    ({ dispose } = compose(env, id));
+    await until(() => !!env.root.querySelector('#photo-file'));
+    choose(env);
+    assert(hasDraftsFor(id)); assert.equal(env.$('#photo-status').textContent, 'Preparing photo…'); assert(post(env).disabled);
+    dispose(); finish();
+    await until(() => !!photoDraftFor(id).blob);
+    ({ dispose } = compose(env, id));
+    await until(() => !!env.root.querySelector('#photo-file') && !post(env).disabled);
+    assert(!env.$('#photo-preview').hidden); assert.equal(env.$('#photo-status').textContent, '');
+  } finally { dispose(); clearDraft(id); env.restore(); }
+});
+
+test('an unsupported replacement keeps the photo already chosen and says so', async () => {
+  const env = environment(), id = randomUUID(); let dispose = () => {};
+  try {
+    ({ dispose } = compose(env, id));
+    await until(() => !!env.root.querySelector('#photo-file'));
+    choose(env); await until(() => !post(env).disabled);
+    const kept = photoDraftFor(id).blob;
+    choose(env, 'image/heic'); await until(() => !env.$('#photo-error').hidden);
+    assert.equal(env.$('#photo-error').textContent, 'This file type is not supported. Use JPEG, PNG or WebP. The earlier photo is still selected.');
+    assert.equal(photoDraftFor(id).blob, kept); assert(!post(env).disabled); assert(!env.$('#photo-preview').hidden);
+  } finally { dispose(); clearDraft(id); env.restore(); }
+});
+
+test('a GIF or animated WebP is announced as becoming a still picture', async () => {
+  const env = environment(), id = randomUUID(); let dispose = () => {};
+  const webp = (flags: number) => { const bytes = new Uint8Array(30); bytes.set(Buffer.from('RIFF'), 0); bytes.set(Buffer.from('WEBPVP8X'), 8); bytes[20] = flags; return new Blob([bytes], { type: 'image/webp' }); };
+  try {
+    ({ dispose } = compose(env, id));
+    await until(() => !!env.root.querySelector('#photo-file'));
+    for (const [file, still] of [[webp(0x02), true], [webp(0x10), false], [new Blob(['GIF89a'], { type: 'image/gif' }), true], [new Blob(['png'], { type: 'image/png' }), false]] as const) {
+      give(env, '#photo-file', 'change', file);
+      await until(() => !post(env).disabled);
+      assert.equal(env.$('#photo-still').hidden, !still, file.type);
+    }
+    give(env, '#photo-file', 'change', webp(0x02)); await until(() => !env.$('#photo-still').hidden);
+    env.$<HTMLButtonElement>('#remove-photo').click(); assert(env.$('#photo-still').hidden);
+  } finally { dispose(); clearDraft(id); env.restore(); }
+});
+
+test('a picture can be dropped on the photo screen or pasted; text pastes and a hidden screen are left alone', async () => {
+  const env = environment(), id = randomUUID(); let dispose = () => {};
+  const picture = () => new Blob(['source'], { type: 'image/png' });
+  // jsdom has neither DataTransfer nor ClipboardEvent, so the events carry just the part the screen reads.
+  const send = (target: EventTarget, name: string, key: string, files: Blob[]) => {
+    const event = new env.dom.window.Event(name, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, key, { value: { files, types: files.length ? ['Files'] : ['text/plain'] } });
+    target.dispatchEvent(event); return event.defaultPrevented;
+  };
+  try {
+    ({ dispose } = compose(env, id));
+    await until(() => !!env.root.querySelector('#photo-file'));
+    const zone = env.$('#photo-composer');
+    assert(send(zone, 'dragover', 'dataTransfer', [picture()]));
+    assert(send(zone, 'drop', 'dataTransfer', [picture()]));
+    await until(() => !post(env).disabled);
+    env.$<HTMLButtonElement>('#remove-photo').click();
+    assert(!send(env.$('#photo-title'), 'paste', 'clipboardData', []));
+    assert(send(env.$('#photo-title'), 'paste', 'clipboardData', [picture()]));
+    await until(() => !post(env).disabled);
+    env.$<HTMLButtonElement>('#remove-photo').click();
+    env.$<HTMLButtonElement>('#mode-write').click();
+    assert(!send(env.doc.body, 'paste', 'clipboardData', [picture()])); assert(!hasDraftsFor(id));
+    dispose(); dispose = () => {};
+    assert(!send(env.doc.body, 'paste', 'clipboardData', [picture()])); assert(!hasDraftsFor(id));
   } finally { dispose(); clearDraft(id); env.restore(); }
 });

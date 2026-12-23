@@ -134,9 +134,14 @@ test('posting a photo needs a board grant, replays safely, and serves the image 
   assert.equal((await app(request(path, form({ kind: 'drawing' })))).status, 409);
   assert.equal((await app(request(path, form({ kind: 'video' })))).status, 400);
   assert.equal(store.files.size, 1);
+  // Multipart sends each line break as two characters; the 280 limit counts it as one, as the field does.
+  const lines = `${'a'.repeat(139)}\r\n${'b'.repeat(140)}`;
+  const multiline = await app(request(path, form({ requestId: randomUUID(), caption: lines })));
+  assert.equal(multiline.status, 201);
+  assert.equal((await multiline.json()).entry.drawing_caption, `${'a'.repeat(139)}\n${'b'.repeat(140)}`);
 
   const page = await (await app(request(`${path}?kind=photo`))).json();
-  assert.deepEqual(page.entries.map((item: { kind: string; width: number }) => [item.kind, item.width]), [['photo', 40]]);
+  assert.deepEqual(page.entries.map((item: { kind: string; width: number }) => [item.kind, item.width]), [['photo', 40], ['photo', 40]]);
   assert.equal((await (await app(request(`${path}?kind=drawing`))).json()).entries.length, 0);
   const image = await app(request(`${path}/${entry.id}/image`));
   assert.equal(image.status, 200); assert.equal(image.headers.get('content-type'), 'image/webp');

@@ -63,7 +63,7 @@ async function body(request: Request, maxBytes=4096): Promise<Record<string, unk
 function readOnly(): HttpError {
   return new HttpError(503, 'READ_ONLY', 'New posts are paused while storage capacity is expanded. Your draft is still here; try again later.', 300);
 }
-function password(value: unknown, creating: boolean, minimum = 12): string {
+export function password(value: unknown, creating: boolean, minimum = 12): string {
   if (typeof value !== 'string' || Buffer.byteLength(value, 'utf8') > 256 || value.length === 0 || (creating && [...value].length < minimum)) {
     throw new HttpError(400, 'PASSWORD', creating ? `Use at least ${minimum} characters, up to 256 bytes.` : 'Enter your board password.');
   }

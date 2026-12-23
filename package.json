@@ -13,6 +13,7 @@
     "test": "node --test tests/*.test.ts",
     "ops:integrity": "node --env-file=.env.local scripts/ops.mjs integrity",
     "ops:cleanup": "node --env-file=.env.local scripts/ops.mjs cleanup",
+    "ops:password": "node scripts/ops.mjs password",
     "test:database": "node --env-file=.env.local --test tests/database.integration.test.ts",
     "verify": "npm run build && npm test"
   },

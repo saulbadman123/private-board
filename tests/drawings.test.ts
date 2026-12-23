@@ -58,6 +58,11 @@ test('revocation after upload prevents publication and retry after unlocking reu
   assert.equal((await f.app(f.request(f.path,f.form()))).status,201);assert.equal(f.store.files.size,1);
 });
 
+test('a description at the limit is accepted when its line break arrives as two characters',async()=>{
+  const f=await fixture();const posted=await f.app(f.request(f.path,f.form({caption:`${'a'.repeat(139)}\r\n${'b'.repeat(140)}`})));
+  assert.equal(posted.status,201);assert.equal((await posted.json()).entry.drawing_caption,`${'a'.repeat(139)}\n${'b'.repeat(140)}`);
+});
+
 test('multipart rejects duplicate fields, untrusted paths, oversized bodies, and cross-origin writes',async()=>{
   const f=await fixture();const duplicate=f.form();duplicate.append('requestId',randomUUID());
   assert.equal((await f.app(f.request(f.path,duplicate))).status,400);
