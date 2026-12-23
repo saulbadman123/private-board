@@ -11,27 +11,53 @@ Targets, not guarantees: at most 24 hours of data exposure between independent b
 
 ## 2. Backups (database and Storage are separate)
 
-Supabase database backups do not contain Storage object bytes.
+Supabase database backups do not contain Storage object bytes. Keep the provider's scheduled backups on, and also keep your own copy of the content:
 
-1. **Database:** keep the provider's scheduled backups on, plus an independent export at least daily (schema, constraints, grants, functions, triggers, data), kept in a different account/location.
-2. **Drawings and photos:** copy new objects from the private `drawings` bucket to a separate, encrypted location with separately controlled credentials. Never mirror deletions into the copy; keep historical checkpoints so an accidental privileged delete does not reach every backup.
-3. **Manifest:** after each copy, create a checksum manifest and verify it:
+```bash
+npm run ops:backup -- <folder>
+```
 
-   ```bash
-   npm run ops:integrity -- --out manifest-YYYY-MM-DD.json
-   ```
+It writes `snapshots/<time>.json` (every board and post), `files/` (each drawing and photo, downloaded once and checksum-verified) and, only when nothing failed, `last-success.txt`. It only reads the project and never deletes from the folder.
 
-   It is read-only, prints counts and any `PROBLEM` lines, exits non-zero on a missing object or size/checksum mismatch, and never prints note text. The manifest lists board IDs and object paths; protect it like the backup itself. Compare the copied files against its `sha256` values.
-4. Record the entry counts (notes/drawings/photos) with each backup so a restore can be compared.
+Setup, on a machine you trust:
+
+1. Create `.env.backup` in the project folder with the **production** `SUPABASE_URL` and `SUPABASE_SECRET_KEY`. Git ignores it.
+2. Choose a folder on another drive. **The backup is not encrypted** and holds private posts and password hashes, so protect that drive.
+3. Run it once by hand and check for `Backed up:` with no `PROBLEM` lines.
+4. Schedule it daily (PowerShell; change both paths, and keep them free of spaces):
+
+```powershell
+schtasks /Create /TN "Private Board backup" /SC DAILY /ST 20:00 /TR "cmd /c cd /d E:\projetos\atuais\private-board-main && node --env-file=.env.backup scripts\ops.mjs backup D:\board-backups >> D:\board-backups\backup.log 2>&1"
+```
+
+   Then in Task Scheduler open the task's **Settings** tab and tick **Run task as soon as possible after a scheduled start is missed**.
+5. Look at `last-success.txt` now and then. A backup that stops running does so silently.
+
+Removed content (section 5) stays in older snapshots and in `files/`. Delete those copies too if it must not be retained.
 
 ## 3. Restore procedure
 
-1. Restore into a new project first when possible; do not overwrite evidence.
-2. Restore the database, then the drawing and photo objects at their original paths.
-3. Run `supabase/ops/after-restore.sql` in the SQL Editor. It ends every browser session (everyone must unlock again), clears limiter buckets, and shows entry counts plus the immutability triggers and grants for review.
-4. Run `npm run ops:integrity`. Counts must match the recorded numbers and every image must verify.
-5. Check direct denial with `npm run test:database` and confirm the bucket is still private.
-6. Keep `WRITES_DISABLED=1` until all of the above pass, then set it to `0` and redeploy.
+Restore into a **new** project; do not overwrite evidence. Use the newest good snapshot.
+
+1. Apply every migration, in filename order.
+2. Write the rows as SQL, then run the files in number order in the SQL Editor:
+
+   ```bash
+   node scripts/ops.mjs restore-sql <folder>/snapshots/<time>.json
+   ```
+
+3. Put the new project's `SUPABASE_URL` and `SUPABASE_SECRET_KEY` in `.env.restore`, then upload the drawings and photos:
+
+   ```bash
+   node --env-file=.env.restore scripts/ops.mjs restore-files <folder>/snapshots/<time>.json
+   ```
+
+4. Run `supabase/ops/after-restore.sql` in the SQL Editor. It ends every browser session (everyone must unlock again), clears limiter buckets, and shows entry counts plus the immutability triggers and grants for review.
+5. Run `node --env-file=.env.restore scripts/ops.mjs integrity`. Counts must match what the backup reported and every image must verify.
+6. Check direct denial with `npm run test:database` and confirm the bucket is still private.
+7. Keep `WRITES_DISABLED=1` until all of the above pass, then set it to `0` and redeploy.
+
+Board links and passwords keep working: IDs and password hashes are restored unchanged. If you restore from a Supabase database backup instead, skip step 2.
 
 Rehearse this before launch and periodically afterward.
 
@@ -97,12 +123,12 @@ Independent backups still hold removed content. Keep a private list of removed I
 ## 7. Incident notes
 
 - **Password leaked:** there is no revoke-one-user feature. Create a new board and tell participants; the old board stays readable to anyone with its password.
-- **Suspected data tampering:** run `ops:integrity` and compare with the last manifest and backup.
+- **Suspected data tampering:** run `ops:integrity` and compare with the last good backup snapshot.
 - **Secret exposure:** rotate `SUPABASE_SECRET_KEY` and `RATE_LIMIT_SECRET` and redeploy. Rotating the limiter secret only resets rate counters.
 
 ## 8. Pre-launch checklist
 
-- [ ] Production Supabase project and private `drawings` bucket created; all nine migrations applied in order.
+- [ ] Production Supabase project and private `drawings` bucket created; all ten migrations applied in order.
 - [ ] Vercel secrets set for production only; `APP_ORIGIN` is the exact HTTPS origin.
 - [ ] Preview deployment tested against the development project (see `SETUP.md` smoke test).
 - [ ] `npm run test:database` passes against the target project.
